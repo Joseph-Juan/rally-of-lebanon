@@ -1,0 +1,17 @@
+{
+  "tile_id": "zan_0_0",
+  "display_name": "Zan (Zane), Batroun, Lebanon",
+  "center_lat": 34.2239721,
+  "center_lon": 35.7556438,
+  "base_elev_m": 369.684,
+  "center_elev_m": 583.012,
+  "min_elev_m": 370.751,
+  "max_elev_m": 726.451,
+  "size_m": 2200.0,
+  "grid_res": 221,
+  "cell_size_m": 10.0,
+  "ss1_name": "SS1 \u2014 Zane Village Sprint",
+  "ss1_length_m": 2156.5,
+  "ss1_start_elev_m": 668.9,
+  "ss1_finish_elev_m": 508.9
+}

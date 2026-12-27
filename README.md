@@ -1,0 +1,118 @@
+# Rally of Lebanon — Zan (Batroun)
+
+A standalone **Godot 4.8** driving & rally game foundation built on **real-world geographic data** of **Zan (Zane), Batroun, Lebanon** (`34.2239721° N, 35.7556438° E`), featuring a custom-simulated **Mitsubishi Lancer Evolution VIII (Group N4)** rally car.
+
+Built as a modular **Lebanon Driving Platform**:
+- **Rally Stage Mode** (`SS1 — Zane Village Sprint`, ~2.16 km descending 160m from `669m` to `509m` ASL straight through Zane village square).
+- **Free Roam Mode** (Forza-style open Zan road network with 62 real OpenStreetMap road segments, instant Time-of-Day cycling, and graphics quality presets).
+
+---
+
+## Quick Start — How to Play
+
+1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) for Windows, macOS, or Linux.
+2. Open Godot → **Import** → select `project.godot` inside this repository.
+3. Press **F5** (Play) to launch straight into **SS1 — Zane Village Sprint**.
+
+> Uses the **`gl_compatibility`** renderer (OpenGL 3 / WebGL-compatible) so it runs smoothly on most laptops and integrated GPUs while keeping crisp PBR tarmac, shadows, fog, and Mediterranean lighting.
+
+---
+
+## Controls
+
+| Action | Keyboard | Gamepad |
+| :--- | :--- | :--- |
+| Accelerate | `W` / `Up` | `RT` |
+| Brake / Reverse | `S` / `Down` | `LT` |
+| Steer | `A` / `D` or `Left` / `Right` | Left Stick |
+| Hydraulic Handbrake | `Space` | `B` / Circle |
+| Shift Up / Down (Manual) | `E` / `Q` | `RB` / `LB` |
+| Cycle Camera (Chase / Close / Hood / Bumper) | `C` | `Y` / Triangle |
+| Reset Car to Road | `R` | `Back` / Select |
+| Switch Mode (Rally ↔ Free Roam) | `M` | — |
+| Cycle Time of Day (Morning / Sunset / Night) | `T` | — |
+| Cycle Graphics Quality (Low / Med / High) | `F1` | — |
+| Toggle Telemetry Overlay | `F3` | — |
+| Pause / Mode & Gearbox Menu | `Esc` | — |
+
+---
+
+## What's Inside
+
+### Real-World Zane Tile (`data/tiles/zan_0_0/`)
+Generated automatically by `tools/fetch_zan_map.py` and `tools/build_zan_tile.py`:
+- **Elevation:** Real **AWS Terrarium DEM** (`zoom 13`), `221 × 221` heightmap (`369.7m – 726.9m` ASL, Zane village center at `583.0m` ASL).
+- **Roads:** `62` smoothed **OpenStreetMap** driveable roads with carved roadbeds, tarmac ribbons, weathered edge markings, dusty tan shoulders, embankment skirts, and `11` W-beam guardrail runs along steep drop-offs.
+- **Stage SS1:** `2157m` along real OSM `way 103145387`, with `12` auto-generated co-driver pacenotes from real road curvature, start/finish gantries, sector splits, best-time persistence (`user://zan_ss1_best.json`), and ghost replay.
+- **Buildings & Landmarks:** `86` Lebanese limestone structures (`53` real OSM footprints + `33` village-center stone houses), plus Zane's hero square landmarks:
+  - **Church of Saint John the Baptist** (limestone nave, belfry bell tower, brass bell, cross)
+  - **Centuries-Old Oak Tree**
+  - **Traditional 1860 Triple-Arch Stone House**
+  - **Bilingual Village Sign** (`ZANE زان — 580m • BATROUN`)
+- **Foliage:** `920` GPU-instanced Mediterranean trees (`olive`, `oak`, `cypress`) + `600` shrubs scaled by graphics preset.
+
+### Mitsubishi Lancer Evolution VIII (N4)
+- **Data-driven `CarSpec`** (`scripts/vehicles/car_spec.gd`) so adding future cars (Rally2, Evo IX, Rally4, etc.) only requires a new config + mesh.
+- **Custom 120 Hz raycast suspension** (`scripts/vehicles/rally_vehicle.gd`): anti-roll bars, bump/rebound damping, hill-hold start braking, simplified Pacejka combined-slip tire model with friction ellipse, per-surface grip (`tarmac` / `shoulder` / `dirt`), **4G63T turbocharger spool (1.45 bar)**, 5-speed close-ratio rally gearbox, rear-biased **AWD (44/56)**, hydraulic handbrake hairpin breakaway, dust particles, and anti-lag exhaust pops.
+- **Procedural 3D Evo VIII** (`scripts/vehicles/evo8_mesh_builder.gd`): pearl-white rally livery, `#8` door number plates, hood heat extractor vent, visible FMIC core, roof scoop, tall rear wing, working headlights/brake lights, and gunmetal multi-spoke wheels with red Brembo calipers.
+- **Procedural Audio** (`scripts/vehicles/rally_audio.gd`): real-time `AudioStreamGenerator` synthesizing the 4G63T engine note, turbo whistle, anti-lag pops, tire squeal, and gravel rumble.
+
+---
+
+## Project Architecture
+
+```text
+rally-of-lebanon/
+├── project.godot                    # Godot 4.8 config (gl_compatibility, 120 Hz physics, Input Map)
+├── tools/
+│   ├── fetch_zan_map.py             # Reusable OSM + AWS Terrarium DEM downloader
+│   └── build_zan_tile.py            # Tile builder (heightmap, roads, pacenotes, buildings, foliage)
+├── data/tiles/zan_0_0/              # Pre-built real-world Zan tile (JSON + float32 heightmap.bin)
+├── scenes/
+│   ├── main.tscn
+│   └── ui/hud.tscn
+├── scripts/
+│   ├── core/                        # GameManager (Rally/Free Roam/Ghost), PacenoteSystem
+│   ├── world/                       # ProceduralTextures, SkyAndLighting, ZanWorldBuilder
+│   ├── vehicles/                    # CarSpec, RallyVehicle, Evo8MeshBuilder, RallyCamera, RallyAudio
+│   └── ui/                          # HUDController (incl. live OSM minimap), MenuOverlay
+└── tests/
+    ├── verify_simulation.gd         # Headless physics & world integrity test suite
+    └── capture_screenshots.gd       # Xvfb OpenGL3 automated screenshot QA
+```
+
+---
+
+## Expanding to More of Lebanon (Batroun, Tannourine, Jbeil, Faraya…)
+
+The GIS pipeline is reusable for any bounding box in Lebanon:
+
+```bash
+python3 tools/fetch_zan_map.py \
+  --tile batroun_1_0 \
+  --lat 34.2553 --lon 35.6580 \
+  --west 35.645 --south 34.244 --east 35.671 --north 34.266
+
+python3 tools/build_zan_tile.py --tile batroun_1_0
+```
+
+That outputs a matching tile into `data/tiles/batroun_1_0/` using the exact same `1:1` meter coordinate system (`+X` East, `+Y` Up, `+Z` South).
+
+---
+
+## Running Automated Verification
+
+```bash
+# Headless physics, mesh-normal, launch, handbrake & mode test suite
+godot4 --headless --audio-driver Dummy --path . --script res://tests/verify_simulation.gd
+
+# Automated OpenGL3 screenshot capture (Linux + Xvfb)
+xvfb-run -a -s "-screen 0 1280x720x24" godot4 --rendering-driver opengl3 --audio-driver Dummy --path . --script res://tests/capture_screenshots.gd
+```
+
+---
+
+## Attribution & Data Sources
+- Map roads, land features & building footprints: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
+- Elevation DEM: [AWS Open Data Terrain Tiles (Terrarium)](https://registry.opendata.aws/terrain-tiles/).
+- Engine: [Godot Engine 4.8](https://godotengine.org/) (MIT).

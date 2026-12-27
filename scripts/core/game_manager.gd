@@ -1,0 +1,316 @@
+class_name GameManager
+extends Node3D
+
+## Root controller connecting ZanWorldBuilder, RallyVehicle (Evo VIII), RallyCamera,
+## SkyAndLighting, PacenoteSystem, RallyAudio, HUDController, and MenuOverlay.
+## Supports both:
+##   - RALLY MODE (SS1 — Zane Village Sprint: countdown, timer, splits, pacenotes, ghost, best time)
+##   - FREE ROAM MODE (Forza-style open Zan roads, time-of-day, cameras, graphics quality)
+
+enum Mode { RALLY, FREE_ROAM }
+const QUALITY_NAMES := ["LOW", "MEDIUM", "HIGH"]
+const BEST_TIME_PATH := "user://zan_ss1_best.json"
+
+var mode: Mode = Mode.RALLY
+var quality_level: int = 2
+var world: ZanWorldBuilder
+var sky: SkyAndLighting
+var vehicle: RallyVehicle
+var cam: RallyCamera
+var audio_sys: RallyAudio
+var pacenotes: PacenoteSystem
+var hud: HUDController
+var menu: MenuOverlay
+
+# Stage state
+var countdown_timer: float = 0.0
+var stage_running: bool = false
+var stage_finished: bool = false
+var stage_time: float = 0.0
+var best_time: float = 0.0
+var current_dist_m: float = 0.0
+var sector_times: Array[float] = [0.0, 0.0]
+var sector_done: Array[bool] = [false, false]
+var finish_banner_timer: float = 0.0
+var status_toast: String = ""
+var toast_timer: float = 0.0
+
+# Ghost recording & playback
+var ghost_samples: Array = []
+var best_ghost_samples: Array = []
+var ghost_mesh: Node3D
+var _ghost_accum: float = 0.0
+
+
+func _ready() -> void:
+	# 1. Sky & Mediterranean Lighting
+	sky = SkyAndLighting.new()
+	sky.name = "SkyAndLighting"
+	add_child(sky)
+
+	# 2. Real-World Zan Tile Builder
+	world = ZanWorldBuilder.new()
+	world.name = "ZanWorld"
+	add_child(world)
+	if not world.load_and_build("res://data/tiles/zan_0_0"):
+		push_error("ZanWorld failed to load!")
+		return
+
+	# 3. Mitsubishi Lancer Evolution VIII
+	vehicle = RallyVehicle.new()
+	vehicle.name = "LancerEvoVIII"
+	vehicle.spec = CarSpec.create_evo8_spec()
+	add_child(vehicle)
+	sky.set_headlight_callback(vehicle.set_headlights_strength)
+
+	# 4. Multi-mode Camera
+	cam = RallyCamera.new()
+	cam.name = "RallyCamera"
+	cam.target = vehicle
+	cam.current = true
+	add_child(cam)
+
+	# 5. Procedural 4G63T Audio
+	audio_sys = RallyAudio.new()
+	audio_sys.name = "RallyAudio"
+	audio_sys.vehicle = vehicle
+	add_child(audio_sys)
+
+	# 6. Co-Driver Pacenotes
+	pacenotes = PacenoteSystem.new()
+	pacenotes.name = "PacenoteSystem"
+	pacenotes.load_notes(world.ss1_pacenotes)
+	add_child(pacenotes)
+
+	# 7. Subtle Translucent Ghost Car Marker
+	_build_ghost_marker()
+	_load_best_data()
+
+	# 8. HUD & Start/Pause Menu
+	hud = HUDController.new()
+	hud.name = "HUD"
+	add_child(hud)
+	hud.bind(self, vehicle, world, pacenotes)
+
+	menu = MenuOverlay.new()
+	menu.name = "MenuOverlay"
+	add_child(menu)
+	menu.bind(self)
+
+	# Default to High quality & start cleanly positioned at SS1 start
+	sky.apply_quality(quality_level)
+	world.apply_quality(quality_level)
+	start_rally_stage(false)
+
+
+func _build_ghost_marker() -> void:
+	ghost_mesh = Node3D.new()
+	ghost_mesh.name = "BestGhost"
+	ghost_mesh.visible = false
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.78, 1.15, 4.15)
+	mi.mesh = bm
+	mi.position.y = 0.72
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = Color(0.25, 0.85, 1.0, 0.28)
+	gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = gm
+	ghost_mesh.add_child(mi)
+	add_child(ghost_mesh)
+
+
+func start_rally_stage(with_countdown: bool = true) -> void:
+	mode = Mode.RALLY
+	world.set_rally_props_visible(true)
+	var pose := world.get_ss1_start_pose()
+	vehicle.reset_to_pose(pose["pos"], pose["yaw"])
+	cam.snap_to_target()
+	pacenotes.reset()
+
+	stage_time = 0.0
+	stage_finished = false
+	current_dist_m = 0.0
+	sector_times = [0.0, 0.0]
+	sector_done = [false, false]
+	finish_banner_timer = 0.0
+	ghost_samples.clear()
+	_ghost_accum = 0.0
+
+	if with_countdown:
+		countdown_timer = 3.0
+		stage_running = false
+		vehicle.frozen_for_countdown = true
+		_show_toast("SS1 — Zane Village Sprint (2.16 km)")
+	else:
+		countdown_timer = 0.0
+		stage_running = true
+		vehicle.frozen_for_countdown = false
+
+
+func start_free_roam() -> void:
+	mode = Mode.FREE_ROAM
+	world.set_rally_props_visible(false)
+	ghost_mesh.visible = false
+	vehicle.frozen_for_countdown = false
+	stage_running = false
+	stage_finished = false
+	countdown_timer = 0.0
+	_show_toast("Free Roam — All Zane Roads Open (M to switch)")
+
+
+func toggle_mode() -> void:
+	if mode == Mode.RALLY:
+		start_free_roam()
+	else:
+		start_rally_stage(true)
+
+
+func cycle_time_of_day() -> String:
+	var n := sky.cycle_preset()
+	_show_toast("Time of Day: " + n)
+	return n
+
+
+func cycle_quality() -> String:
+	quality_level = (quality_level + 1) % QUALITY_NAMES.size()
+	sky.apply_quality(quality_level)
+	world.apply_quality(quality_level)
+	var label: String = QUALITY_NAMES[quality_level]
+	_show_toast("Graphics Quality: " + label)
+	return label
+
+
+func reset_car_to_road() -> void:
+	var nearest := world.get_nearest_ss1_pose(vehicle.global_position)
+	vehicle.reset_to_pose(nearest["pos"], nearest["yaw"])
+	cam.snap_to_target()
+	_show_toast("Reset to Road")
+
+
+func _show_toast(msg: String) -> void:
+	status_toast = msg
+	toast_timer = 2.8
+
+
+func _process(delta: float) -> void:
+	if toast_timer > 0.0:
+		toast_timer -= delta
+	if finish_banner_timer > 0.0:
+		finish_banner_timer -= delta
+
+	# Global hotkeys
+	if Input.is_action_just_pressed("camera_next"):
+		_show_toast("Camera: " + cam.cycle_mode())
+	if Input.is_action_just_pressed("reset_car"):
+		reset_car_to_road()
+	if Input.is_action_just_pressed("toggle_mode"):
+		toggle_mode()
+	if Input.is_action_just_pressed("cycle_time"):
+		cycle_time_of_day()
+	if Input.is_action_just_pressed("cycle_quality"):
+		cycle_quality()
+	if Input.is_action_just_pressed("toggle_telemetry"):
+		hud.toggle_telemetry()
+	if Input.is_action_just_pressed("pause"):
+		menu.toggle_pause()
+
+	if mode == Mode.RALLY:
+		_update_rally_stage(delta)
+
+
+func _update_rally_stage(delta: float) -> void:
+	if countdown_timer > 0.0:
+		countdown_timer -= delta
+		if countdown_timer <= 0.0:
+			countdown_timer = 0.0
+			stage_running = true
+			vehicle.frozen_for_countdown = false
+			_show_toast("GO! Flat Out Through Zane!")
+		return
+
+	if not stage_running or stage_finished:
+		return
+
+	stage_time += delta
+	var nearest := world.get_nearest_ss1_pose(vehicle.global_position)
+	current_dist_m = maxf(current_dist_m, float(nearest["dist_m"]))
+	pacenotes.update_distance(current_dist_m, delta)
+
+	# Sector splits at 33% and 66%
+	var s1_d := world.ss1_length_m * 0.33
+	var s2_d := world.ss1_length_m * 0.66
+	if not sector_done[0] and current_dist_m >= s1_d:
+		sector_done[0] = true
+		sector_times[0] = stage_time
+		_show_toast("Sector 1: %s" % format_time(stage_time))
+	if not sector_done[1] and current_dist_m >= s2_d:
+		sector_done[1] = true
+		sector_times[1] = stage_time
+		_show_toast("Sector 2: %s" % format_time(stage_time))
+
+	# Record ghost sample every 0.1s
+	_ghost_accum += delta
+	if _ghost_accum >= 0.1:
+		_ghost_accum -= 0.1
+		var p := vehicle.global_position
+		ghost_samples.append([p.x, p.y, p.z, vehicle.global_rotation.y])
+
+	# Playback best ghost
+	if best_ghost_samples.size() >= 2:
+		var idx := int(floor(stage_time / 0.1))
+		if idx >= 0 and idx < best_ghost_samples.size() - 1:
+			var frac := (stage_time - idx * 0.1) / 0.1
+			var a: Array = best_ghost_samples[idx]
+			var b: Array = best_ghost_samples[idx + 1]
+			ghost_mesh.visible = true
+			ghost_mesh.global_position = Vector3(
+				lerpf(float(a[0]), float(b[0]), frac),
+				lerpf(float(a[1]), float(b[1]), frac),
+				lerpf(float(a[2]), float(b[2]), frac)
+			)
+			ghost_mesh.global_rotation = Vector3(0.0, lerp_angle(float(a[3]), float(b[3]), frac), 0.0)
+		else:
+			ghost_mesh.visible = false
+
+	# Check Flying Finish
+	if current_dist_m >= world.ss1_length_m - 22.0:
+		stage_finished = true
+		stage_running = false
+		finish_banner_timer = 10.0
+		var is_new_best := (best_time <= 0.0 or stage_time < best_time)
+		if is_new_best:
+			best_time = stage_time
+			best_ghost_samples = ghost_samples.duplicate(true)
+			_save_best_data()
+			_show_toast("NEW RECORD! %s — Press R or Menu to retry" % format_time(stage_time))
+		else:
+			_show_toast("STAGE COMPLETE: %s (Best %s)" % [format_time(stage_time), format_time(best_time)])
+
+
+func _save_best_data() -> void:
+	var f := FileAccess.open(BEST_TIME_PATH, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify({"best_time": best_time, "ghost": best_ghost_samples}))
+	f.close()
+
+
+func _load_best_data() -> void:
+	if not FileAccess.file_exists(BEST_TIME_PATH):
+		return
+	var f := FileAccess.open(BEST_TIME_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) == TYPE_DICTIONARY:
+		best_time = float(parsed.get("best_time", 0.0))
+		best_ghost_samples = parsed.get("ghost", [])
+
+
+static func format_time(sec: float) -> String:
+	var mins := int(sec) / 60
+	var rem := fmod(sec, 60.0)
+	return "%02d:%05.2f" % [mins, rem]

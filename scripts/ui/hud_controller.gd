@@ -1,0 +1,355 @@
+class_name HUDController
+extends CanvasLayer
+
+## Motorsport-grade Rally of Lebanon HUD:
+##  - Bottom-right: crisp Speedometer, Gear, RPM arc bar, Turbo Boost bar (bar)
+##  - Top-center: SS1 timer / Free Roam badge, 3-2-1 countdown, Co-driver Pacenote banner
+##  - Top-left: Real-world OSM live minimap showing SS1 route, Zane Square, and Evo 8 heading
+##  - F3 Telemetry overlay: Surface, Slip, G-force, Elevation ASL, FPS, Graphics quality
+
+var gm: GameManager
+var vehicle: RallyVehicle
+var world: ZanWorldBuilder
+var pacenotes: PacenoteSystem
+
+var _show_telemetry: bool = false
+var _hud_root: Control
+var _lbl_speed: Label
+var _lbl_gear: Label
+var _lbl_rpm: Label
+var _lbl_boost: Label
+var _lbl_timer: Label
+var _lbl_progress: Label
+var _lbl_pacenote: Label
+var _pacenote_panel: PanelContainer
+var _lbl_countdown: Label
+var _lbl_toast: Label
+var _lbl_telemetry: Label
+var _lbl_hint: Label
+var _rpm_bar: ColorRect
+var _boost_bar: ColorRect
+var _minimap: Control
+
+
+func bind(p_gm: GameManager, p_veh: RallyVehicle, p_world: ZanWorldBuilder, p_notes: PacenoteSystem) -> void:
+	gm = p_gm
+	vehicle = p_veh
+	world = p_world
+	pacenotes = p_notes
+	_build_ui()
+
+
+func toggle_telemetry() -> void:
+	_show_telemetry = not _show_telemetry
+	if _lbl_telemetry:
+		_lbl_telemetry.visible = _show_telemetry
+
+
+func _build_ui() -> void:
+	_hud_root = Control.new()
+	_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_hud_root)
+
+	# --- Top-Left: Live Real OSM Minimap ---
+	var map_panel := PanelContainer.new()
+	map_panel.position = Vector2(18, 18)
+	map_panel.custom_minimum_size = Vector2(190, 190)
+	map_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.08, 0.11, 0.72), Color(0.84, 0.14, 0.16, 0.75)))
+	_hud_root.add_child(map_panel)
+
+	_minimap = MinimapCanvas.new()
+	_minimap.custom_minimum_size = Vector2(180, 180)
+	(_minimap as MinimapCanvas).world = world
+	(_minimap as MinimapCanvas).vehicle = vehicle
+	map_panel.add_child(_minimap)
+
+	# --- Top-Center: Stage Header + Timer ---
+	var top_box := VBoxContainer.new()
+	top_box.anchor_left = 0.5
+	top_box.anchor_right = 0.5
+	top_box.offset_left = -220
+	top_box.offset_right = 220
+	top_box.offset_top = 16
+	top_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_hud_root.add_child(top_box)
+
+	var timer_panel := PanelContainer.new()
+	timer_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.08, 0.11, 0.78), Color(0.92, 0.92, 0.90, 0.25)))
+	top_box.add_child(timer_panel)
+
+	var t_vbox := VBoxContainer.new()
+	t_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	timer_panel.add_child(t_vbox)
+
+	_lbl_timer = Label.new()
+	_lbl_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_timer.add_theme_font_size_override("font_size", 24)
+	_lbl_timer.add_theme_color_override("font_color", Color(0.98, 0.98, 0.96))
+	t_vbox.add_child(_lbl_timer)
+
+	_lbl_progress = Label.new()
+	_lbl_progress.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_progress.add_theme_font_size_override("font_size", 13)
+	_lbl_progress.add_theme_color_override("font_color", Color(0.84, 0.87, 0.90))
+	t_vbox.add_child(_lbl_progress)
+
+	# Co-driver Pacenote Callout Banner
+	_pacenote_panel = PanelContainer.new()
+	_pacenote_panel.visible = false
+	_pacenote_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.84, 0.12, 0.14, 0.90), Color(1, 1, 1, 0.85)))
+	top_box.add_child(_pacenote_panel)
+
+	_lbl_pacenote = Label.new()
+	_lbl_pacenote.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_pacenote.add_theme_font_size_override("font_size", 20)
+	_lbl_pacenote.add_theme_color_override("font_color", Color.WHITE)
+	_pacenote_panel.add_child(_lbl_pacenote)
+
+	# Center Big Countdown / Toast
+	_lbl_countdown = Label.new()
+	_lbl_countdown.anchor_left = 0.5; _lbl_countdown.anchor_right = 0.5
+	_lbl_countdown.anchor_top = 0.36; _lbl_countdown.anchor_bottom = 0.36
+	_lbl_countdown.offset_left = -160; _lbl_countdown.offset_right = 160
+	_lbl_countdown.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_countdown.add_theme_font_size_override("font_size", 68)
+	_lbl_countdown.add_theme_color_override("font_color", Color(1.0, 0.90, 0.25))
+	_hud_root.add_child(_lbl_countdown)
+
+	_lbl_toast = Label.new()
+	_lbl_toast.anchor_left = 0.5; _lbl_toast.anchor_right = 0.5
+	_lbl_toast.anchor_top = 0.24; _lbl_toast.anchor_bottom = 0.24
+	_lbl_toast.offset_left = -300; _lbl_toast.offset_right = 300
+	_lbl_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_toast.add_theme_font_size_override("font_size", 17)
+	_lbl_toast.add_theme_color_override("font_color", Color(1.0, 0.95, 0.74))
+	_lbl_toast.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	_lbl_toast.add_theme_constant_override("shadow_offset_x", 1)
+	_lbl_toast.add_theme_constant_override("shadow_offset_y", 2)
+	_hud_root.add_child(_lbl_toast)
+
+	# --- Bottom-Left: Controls Hint & Optional F3 Telemetry ---
+	var hint_panel := PanelContainer.new()
+	hint_panel.anchor_top = 1.0; hint_panel.anchor_bottom = 1.0
+	hint_panel.offset_left = 14; hint_panel.offset_top = -42
+	hint_panel.offset_right = 768; hint_panel.offset_bottom = -10
+	hint_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.10, 0.72), Color(1, 1, 1, 0.16)))
+	_hud_root.add_child(hint_panel)
+
+	_lbl_hint = Label.new()
+	_lbl_hint.add_theme_font_size_override("font_size", 13)
+	_lbl_hint.add_theme_color_override("font_color", Color(0.95, 0.95, 0.93, 0.95))
+	_lbl_hint.text = "WASD Drive  •  Space Handbrake  •  C Camera  •  T Time  •  M Rally/Free Roam  •  R Reset  •  F3 Telemetry  •  Esc Menu"
+	hint_panel.add_child(_lbl_hint)
+
+	_lbl_telemetry = Label.new()
+	_lbl_telemetry.visible = false
+	_lbl_telemetry.anchor_left = 1.0; _lbl_telemetry.anchor_right = 1.0
+	_lbl_telemetry.offset_left = -290; _lbl_telemetry.offset_right = -18
+	_lbl_telemetry.offset_top = 18; _lbl_telemetry.offset_bottom = 220
+	_lbl_telemetry.add_theme_font_size_override("font_size", 13)
+	_lbl_telemetry.add_theme_color_override("font_color", Color(0.75, 0.96, 0.82))
+	_hud_root.add_child(_lbl_telemetry)
+
+	# --- Bottom-Right: Tachometer, Speed, Gear & Turbo Boost Cluster ---
+	var cluster := PanelContainer.new()
+	cluster.anchor_left = 1.0; cluster.anchor_right = 1.0
+	cluster.anchor_top = 1.0; cluster.anchor_bottom = 1.0
+	cluster.offset_left = -255; cluster.offset_right = -18
+	cluster.offset_top = -148; cluster.offset_bottom = -18
+	cluster.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.10, 0.82), Color(0.84, 0.14, 0.16, 0.85)))
+	_hud_root.add_child(cluster)
+
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 4)
+	cluster.add_child(cv)
+
+	var top_row := HBoxContainer.new()
+	cv.add_child(top_row)
+
+	_lbl_gear = Label.new()
+	_lbl_gear.custom_minimum_size = Vector2(56, 0)
+	_lbl_gear.add_theme_font_size_override("font_size", 42)
+	_lbl_gear.add_theme_color_override("font_color", Color(0.96, 0.22, 0.22))
+	_lbl_gear.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top_row.add_child(_lbl_gear)
+
+	var spd_box := VBoxContainer.new()
+	spd_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.add_child(spd_box)
+
+	_lbl_speed = Label.new()
+	_lbl_speed.add_theme_font_size_override("font_size", 38)
+	_lbl_speed.add_theme_color_override("font_color", Color.WHITE)
+	_lbl_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	spd_box.add_child(_lbl_speed)
+
+	var unit_lbl := Label.new()
+	unit_lbl.text = "KM/H  •  EVO VIII 4G63T"
+	unit_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	unit_lbl.add_theme_font_size_override("font_size", 11)
+	unit_lbl.add_theme_color_override("font_color", Color(0.75, 0.78, 0.82))
+	spd_box.add_child(unit_lbl)
+
+	# RPM bar
+	var rpm_bg := ColorRect.new()
+	rpm_bg.color = Color(0.18, 0.20, 0.24)
+	rpm_bg.custom_minimum_size = Vector2(215, 11)
+	cv.add_child(rpm_bg)
+	_rpm_bar = ColorRect.new()
+	_rpm_bar.color = Color(0.24, 0.88, 0.45)
+	_rpm_bar.size = Vector2(80, 11)
+	rpm_bg.add_child(_rpm_bar)
+
+	_lbl_rpm = Label.new()
+	_lbl_rpm.add_theme_font_size_override("font_size", 11)
+	_lbl_rpm.add_theme_color_override("font_color", Color(0.84, 0.87, 0.90))
+	cv.add_child(_lbl_rpm)
+
+	# Boost bar
+	var boost_bg := ColorRect.new()
+	boost_bg.color = Color(0.18, 0.20, 0.24)
+	boost_bg.custom_minimum_size = Vector2(215, 7)
+	cv.add_child(boost_bg)
+	_boost_bar = ColorRect.new()
+	_boost_bar.color = Color(0.25, 0.74, 1.0)
+	_boost_bar.size = Vector2(0, 7)
+	boost_bg.add_child(_boost_bar)
+
+	_lbl_boost = Label.new()
+	_lbl_boost.add_theme_font_size_override("font_size", 11)
+	_lbl_boost.add_theme_color_override("font_color", Color(0.60, 0.86, 1.0))
+	cv.add_child(_lbl_boost)
+
+
+func _process(_delta: float) -> void:
+	if gm == null or vehicle == null:
+		return
+
+	_lbl_speed.text = "%03d" % int(round(vehicle.speed_kmh))
+	_lbl_gear.text = "R" if vehicle.current_gear < 0 else ("N" if vehicle.current_gear == 0 else str(vehicle.current_gear))
+	var rpm_frac := clampf(vehicle.engine_rpm / vehicle.spec.redline_rpm, 0.0, 1.0)
+	_rpm_bar.size.x = 215.0 * rpm_frac
+	_rpm_bar.color = Color(0.95, 0.20, 0.18) if rpm_frac > 0.86 else (Color(0.96, 0.78, 0.18) if rpm_frac > 0.72 else Color(0.24, 0.88, 0.45))
+	_lbl_rpm.text = "RPM: %d  (%s)" % [int(vehicle.engine_rpm), "AUTO" if vehicle.auto_transmission else "MAN"]
+
+	var boost_frac := clampf(vehicle.boost_bar / vehicle.spec.max_boost_bar, 0.0, 1.0)
+	_boost_bar.size.x = 215.0 * boost_frac
+	_lbl_boost.text = "BOOST: %.2f bar   SURF: %s" % [vehicle.boost_bar, vehicle.primary_surface.to_upper()]
+
+	if gm.mode == GameManager.Mode.RALLY:
+		_lbl_timer.text = "SS1  %s" % GameManager.format_time(gm.stage_time)
+		var pct := clampf(gm.current_dist_m / maxf(1.0, world.ss1_length_m) * 100.0, 0.0, 100.0)
+		var best_str := GameManager.format_time(gm.best_time) if gm.best_time > 0.0 else "--:--.--"
+		_lbl_progress.text = "ZANE SPRINT  •  %.0f / %.0f m (%d%%)  •  BEST %s" % [gm.current_dist_m, world.ss1_length_m, int(pct), best_str]
+	else:
+		_lbl_timer.text = "FREE ROAM — ZANE"
+		var asl := float(world.tile_meta.get("base_elev_m", 370.0)) + vehicle.global_position.y
+		_lbl_progress.text = "BATROUN, LEBANON  •  ALT %.0f m ASL" % asl
+
+	# Co-driver pacenote banner
+	if gm.mode == GameManager.Mode.RALLY and not pacenotes.active_note.is_empty():
+		_pacenote_panel.visible = true
+		_lbl_pacenote.text = "  %s  " % str(pacenotes.active_note.get("text", ""))
+		var sev := int(pacenotes.active_note.get("severity", 5))
+		var bg := Color(0.86, 0.14, 0.14, 0.92) if sev <= 2 else (Color(0.92, 0.48, 0.10, 0.92) if sev <= 4 else Color(0.10, 0.48, 0.28, 0.90))
+		_pacenote_panel.add_theme_stylebox_override("panel", _make_panel_style(bg, Color.WHITE))
+	else:
+		_pacenote_panel.visible = false
+
+	# Countdown
+	if gm.countdown_timer > 0.0:
+		_lbl_countdown.visible = true
+		_lbl_countdown.text = str(int(ceil(gm.countdown_timer)))
+	else:
+		_lbl_countdown.visible = false
+
+	# Toast
+	if gm.toast_timer > 0.0:
+		_lbl_toast.visible = true
+		_lbl_toast.text = gm.status_toast
+	else:
+		_lbl_toast.visible = false
+
+	# Telemetry (F3)
+	if _show_telemetry:
+		var asl2 := float(world.tile_meta.get("base_elev_m", 370.0)) + vehicle.global_position.y
+		_lbl_telemetry.text = (
+			"TELEMETRY (F3)\n"
+			+ "FPS: %d  |  GFX: %s\n" % [Engine.get_frames_per_second(), GameManager.QUALITY_NAMES[gm.quality_level]]
+			+ "Pos: (%.1f, %.1f, %.1f)\n" % [vehicle.global_position.x, vehicle.global_position.y, vehicle.global_position.z]
+			+ "Elev: %.1f m ASL\n" % asl2
+			+ "Grounded: %d/4  Surf: %s\n" % [vehicle.wheels_grounded, vehicle.primary_surface]
+			+ "Slip: %.2f  LatG: %.2f  LonG: %.2f\n" % [vehicle.avg_slip_ratio, vehicle.lateral_g, vehicle.longitudinal_g]
+			+ "Time: %s" % SkyAndLighting.PRESET_NAMES[gm.sky.preset_index]
+		)
+
+	_minimap.queue_redraw()
+
+
+static func _make_panel_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.border_width_left = 2
+	s.border_width_right = 2
+	s.border_width_top = 2
+	s.border_width_bottom = 2
+	s.corner_radius_top_left = 6
+	s.corner_radius_top_right = 6
+	s.corner_radius_bottom_left = 6
+	s.corner_radius_bottom_right = 6
+	s.content_margin_left = 10
+	s.content_margin_right = 10
+	s.content_margin_top = 6
+	s.content_margin_bottom = 6
+	return s
+
+
+class MinimapCanvas extends Control:
+	var world: ZanWorldBuilder
+	var vehicle: RallyVehicle
+
+	func _draw() -> void:
+		if world == null or vehicle == null:
+			return
+		var sz := size
+		var center := sz * 0.5
+		var scale_m := 0.088  # shows ~1 km radius around center
+		# Draw faint background grid
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.08, 0.11, 0.14, 0.55))
+
+		var car_pos := Vector2(vehicle.global_position.x, vehicle.global_position.z)
+		# All secondary/village OSM roads
+		for r in world.all_roads_xz:
+			var pts: Array = r["pts"]
+			var is_ss1: bool = r["is_ss1"]
+			if pts.size() < 2 or is_ss1:
+				continue
+			var mapped := PackedVector2Array()
+			for p in pts:
+				mapped.append(center + (p - car_pos) * scale_m)
+			draw_polyline(mapped, Color(0.55, 0.60, 0.66, 0.55), 1.4)
+
+		# Highlight SS1 Zane Village Sprint in rally red-white
+		if world.ss1_points.size() >= 2:
+			var s_pts := PackedVector2Array()
+			for p3 in world.ss1_points:
+				s_pts.append(center + (Vector2(p3.x, p3.z) - car_pos) * scale_m)
+			draw_polyline(s_pts, Color(0.95, 0.25, 0.22, 0.95), 3.0)
+
+		# Zane village square golden pin (0, 0)
+		var sq := center + (Vector2.ZERO - car_pos) * scale_m
+		draw_circle(sq, 4.0, Color(1.0, 0.85, 0.22))
+
+		# Player Evo 8 heading chevron at center
+		var fwd := -vehicle.global_transform.basis.z
+		var f2 := Vector2(fwd.x, fwd.z).normalized()
+		var r2 := Vector2(-f2.y, f2.x)
+		var tri := PackedVector2Array([
+			center + f2 * 7.5,
+			center - f2 * 5.0 + r2 * 4.8,
+			center - f2 * 5.0 - r2 * 4.8,
+		])
+		draw_colored_polygon(tri, Color.WHITE)
+		draw_line(center, center + f2 * 10.0, Color(0.95, 0.20, 0.18), 2.0)

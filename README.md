@@ -20,21 +20,23 @@ Built as a modular **Lebanon Driving Platform**:
 
 ## Controls
 
-| Action | Keyboard | Gamepad |
-| :--- | :--- | :--- |
-| Accelerate | `W` / `Up` | `RT` |
-| Brake / Reverse | `S` / `Down` | `LT` |
-| Steer | `A` / `D` or `Left` / `Right` | Left Stick |
-| Hydraulic Handbrake | `Space` | `B` / Circle |
-| Shift Up / Down (Manual) | `E` / `Q` | `RB` / `LB` |
-| Cycle Camera (Chase / Close / Hood / Bumper) | `C` | `Y` / Triangle |
-| Reset Car to Road | `R` | `Back` / Select |
-| Switch Mode (Rally ↔ Free Roam) | `M` | — |
-| Cycle Time of Day (Morning / Sunset / Night) | `T` | — |
-| Cycle Graphics Quality (Low / Med / High) | `F1` | — |
-| Toggle Telemetry Overlay | `F3` | — |
-| Toggle Audio Mute | `V` | — |
-| Pause / Mode & Gearbox Menu | `Esc` | — |
+| Action | Keyboard | PS3 Triggers (default) | PS3 Classic (`Esc` / `Start` Menu) |
+| :--- | :--- | :--- | :--- |
+| Accelerate | `W` / `Up` | `R2` (analog) | `×` (or `R2`) |
+| Brake / Reverse | `S` / `Down` | `L2` (analog) | `□` (or `L2`) |
+| Steer | `A` / `D` or `Left` / `Right` | Left Stick / D-pad | Left Stick / D-pad |
+| Hydraulic Handbrake | `Space` | `○` (Circle) | `○` (Circle) |
+| Shift Up / Down (Manual) | `E` / `Q` | `R1` / `L1` | `R1` / `L1` |
+| Cycle Camera | `C` | `△` (Triangle) | `△` (Triangle) |
+| Reset Car to Road | `R` | `Select` | `Select` |
+| Switch Mode (Rally ↔ Free Roam) | `M` | `D-pad Down` | `D-pad Down` |
+| Cycle Time of Day | `T` | `D-pad Up` | `D-pad Up` |
+| Cycle Graphics Quality | `F1` | — (`Start` Menu) | — (`Start` Menu) |
+| Toggle Telemetry Overlay | `F3` | — | — |
+| Toggle Audio Mute | `V` | `L3` (click Left Stick) | `L3` (click Left Stick) |
+| Pause / Settings Menu | `Esc` | `Start` | `Start` |
+
+> **Windows DualShock 3 Tip:** Windows 10/11 does not include a built-in XInput driver for raw USB PS3 controllers. If Godot doesn't detect your DualShock 3 when plugged in, install **[DsHidMini](https://github.com/nefarius/DsHidMini)** (free/open-source) in **XInput** or **DS4Windows** mode—analog triggers, Left Stick steering, and vibration will then work automatically! If you're using a basic driver without analog `R2`/`L2` triggers, press `Start` and switch **PS3 Layout** to **`PS3 Classic (× / □)`**.
 
 ---
 

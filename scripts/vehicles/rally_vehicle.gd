@@ -16,6 +16,7 @@ var ext_handbrake: float = false
 var frozen_for_countdown: bool = false
 
 var auto_transmission: bool = true
+var gamepad: GamepadController
 
 # Telemetry state
 var speed_mps: float = 0.0
@@ -160,6 +161,7 @@ func _read_inputs(delta: float) -> void:
 	var raw_br := 0.0
 	var raw_st := 0.0
 	var raw_hb := false
+	var is_analog_steer := false
 
 	if use_external_input:
 		raw_th = ext_throttle
@@ -167,10 +169,18 @@ func _read_inputs(delta: float) -> void:
 		raw_st = ext_steer
 		raw_hb = ext_handbrake
 	else:
-		raw_th = Input.get_action_strength("throttle")
-		raw_br = Input.get_action_strength("brake")
-		raw_st = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
-		raw_hb = Input.is_action_pressed("handbrake")
+		if gamepad != null:
+			var inp := gamepad.read_drive_inputs()
+			raw_th = float(inp["throttle"])
+			raw_br = float(inp["brake"])
+			raw_st = float(inp["steer"])
+			raw_hb = bool(inp["handbrake"])
+			is_analog_steer = bool(inp["is_analog_steer"])
+		else:
+			raw_th = Input.get_action_strength("throttle")
+			raw_br = Input.get_action_strength("brake")
+			raw_st = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
+			raw_hb = Input.is_action_pressed("handbrake")
 
 		if not auto_transmission:
 			if Input.is_action_just_pressed("shift_up") and current_gear < spec.gear_ratios.size():
@@ -179,7 +189,7 @@ func _read_inputs(delta: float) -> void:
 				current_gear -= 1
 
 	if frozen_for_countdown:
-		# Allow revving the Evo 8 at the start line!
+		# Allow revving the Evo at the start line!
 		throttle_in = raw_th
 		brake_in = 1.0
 		handbrake_on = true
@@ -190,12 +200,13 @@ func _read_inputs(delta: float) -> void:
 	brake_in = raw_br
 	handbrake_on = raw_hb
 
-	# Speed-sensitive steering curve for crisp keyboard + gamepad control
+	# Speed-sensitive steering curve for crisp keyboard + DualShock 3 analog control
 	var spd := linear_velocity.length()
 	var spd_t := clampf(spd / 48.0, 0.0, 1.0)
 	var max_deg := lerpf(spec.max_steer_low_deg, spec.max_steer_high_deg, spd_t * spd_t)
 	var target_steer := deg_to_rad(max_deg) * clampf(raw_st, -1.0, 1.0)
-	steer_angle_rad = move_toward(steer_angle_rad, target_steer, spec.steer_speed_rate * deg_to_rad(max_deg) * delta)
+	var steer_rate := spec.steer_speed_rate * (2.4 if is_analog_steer else 1.0)
+	steer_angle_rad = move_toward(steer_angle_rad, target_steer, steer_rate * deg_to_rad(max_deg) * delta)
 
 	# Smart anti-lag pop on high-RPM throttle lift
 	if _prev_throttle > 0.7 and throttle_in < 0.15 and engine_rpm > 4700.0:

@@ -164,6 +164,33 @@ func _physics_process(_delta: float) -> bool:
 			if not is_finite(smp) or absf(smp) > 0.76:
 				_fail("Audio sample out of range or non-finite: %s" % smp)
 
+			# Check PS3 controller bindings, analog curve, layout switching & vibration toggle
+			var required_joy_actions := ["pause", "throttle", "brake", "steer_left", "steer_right", "handbrake", "ps3_classic_throttle", "ps3_classic_brake"]
+			for act in required_joy_actions:
+				var has_joy := false
+				for ev in InputMap.action_get_events(act):
+					if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
+						has_joy = true
+						break
+				if not has_joy:
+					_fail("Action '%s' missing joypad binding!" % act)
+			var c_dead := GamepadController.apply_analog_steer_curve(0.05, 0.10)
+			var c_mid := GamepadController.apply_analog_steer_curve(0.55, 0.10)
+			var c_pos := GamepadController.apply_analog_steer_curve(1.0, 0.10)
+			var c_neg := GamepadController.apply_analog_steer_curve(-1.0, 0.10)
+			if c_dead != 0.0 or c_mid < 0.30 or c_mid > 0.50 or not is_equal_approx(c_pos, 1.0) or not is_equal_approx(c_neg, -1.0):
+				_fail("Unexpected analog steer curve outputs: dead=%s mid=%s +1=%s -1=%s" % [c_dead, c_mid, c_pos, c_neg])
+			var lay0 := _gm.gamepad.get_layout_name()
+			var lay1 := _gm.cycle_controller_layout()
+			var lay2 := _gm.cycle_controller_layout()
+			if lay0 == lay1 or lay2 != lay0:
+				_fail("PS3 layout cycling broken: %s -> %s -> %s" % [lay0, lay1, lay2])
+			var vib_off := _gm.toggle_vibration()
+			var vib_on := _gm.toggle_vibration()
+			if vib_off or not vib_on:
+				_fail("Controller vibration toggle broken!")
+			print("[PS3 Gamepad] bindings=ok curve=(%.2f, %.2f, %.2f, %.2f) layouts='%s'/'%s' vib_toggle=ok" % [c_dead, c_mid, c_pos, c_neg, lay0, lay1])
+
 			# Stage 4: Check mode, time-of-day, quality & pacenotes
 			_gm.start_free_roam()
 			if _gm.mode != GameManager.Mode.FREE_ROAM:

@@ -18,6 +18,7 @@ var sky: SkyAndLighting
 var vehicle: RallyVehicle
 var cam: RallyCamera
 var audio_sys: RallyAudio
+var gamepad: GamepadController
 var pacenotes: PacenoteSystem
 var hud: HUDController
 var menu: MenuOverlay
@@ -56,12 +57,24 @@ func _ready() -> void:
 		push_error("ZanWorld failed to load!")
 		return
 
-	# 3. Mitsubishi Lancer Evolution VIII
+	# 3. Mitsubishi Lancer Evolution
 	vehicle = RallyVehicle.new()
-	vehicle.name = "LancerEvoVIII"
+	vehicle.name = "LancerEvo"
 	vehicle.spec = CarSpec.create_evo8_spec()
 	add_child(vehicle)
 	sky.set_headlight_callback(vehicle.set_headlights_strength)
+
+	# 3b. Native PS3 (DualShock 3) & Gamepad Controller
+	gamepad = GamepadController.new()
+	gamepad.name = "GamepadController"
+	add_child(gamepad)
+	vehicle.gamepad = gamepad
+	gamepad.controller_status_changed.connect(func(connected: bool, dev_name: String):
+		if connected:
+			_show_toast("Controller Connected: %s (%s)" % [dev_name if dev_name != "" else "PS3 Pad", gamepad.get_layout_name()])
+		else:
+			_show_toast("Controller Disconnected — Keyboard Active")
+	)
 
 	# 4. Multi-mode Camera
 	cam = RallyCamera.new()
@@ -189,6 +202,18 @@ func reset_car_to_road() -> void:
 	_show_toast("Reset to Road")
 
 
+func cycle_controller_layout() -> String:
+	var n := gamepad.cycle_layout()
+	_show_toast("Controller Layout: " + n)
+	return n
+
+
+func toggle_vibration() -> bool:
+	var on := gamepad.toggle_vibration()
+	_show_toast("Controller Vibration: " + ("ON" if on else "OFF"))
+	return on
+
+
 func _show_toast(msg: String) -> void:
 	status_toast = msg
 	toast_timer = 2.8
@@ -200,7 +225,7 @@ func _process(delta: float) -> void:
 	if finish_banner_timer > 0.0:
 		finish_banner_timer -= delta
 
-	# Global hotkeys
+	# Global hotkeys (keyboard + PS3 buttons)
 	if Input.is_action_just_pressed("camera_next"):
 		_show_toast("Camera: " + cam.cycle_mode())
 	if Input.is_action_just_pressed("reset_car"):
@@ -217,6 +242,9 @@ func _process(delta: float) -> void:
 		_show_toast("Audio: " + ("MUTED" if audio_sys.toggle_mute() else "ON"))
 	if Input.is_action_just_pressed("pause"):
 		menu.toggle_pause()
+
+	if gamepad:
+		gamepad.update_vibration(vehicle, menu != null and menu.is_open())
 
 	if mode == Mode.RALLY:
 		_update_rally_stage(delta)

@@ -132,7 +132,7 @@ func _build_ui() -> void:
 	var hint_panel := PanelContainer.new()
 	hint_panel.anchor_top = 1.0; hint_panel.anchor_bottom = 1.0
 	hint_panel.offset_left = 14; hint_panel.offset_top = -42
-	hint_panel.offset_right = 768; hint_panel.offset_bottom = -10
+	hint_panel.offset_right = 880; hint_panel.offset_bottom = -10
 	hint_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.10, 0.72), Color(1, 1, 1, 0.16)))
 	_hud_root.add_child(hint_panel)
 
@@ -283,6 +283,15 @@ func _process(_delta: float) -> void:
 			+ "Slip: %.2f  LatG: %.2f  LonG: %.2f\n" % [vehicle.avg_slip_ratio, vehicle.lateral_g, vehicle.longitudinal_g]
 			+ "Time: %s" % SkyAndLighting.PRESET_NAMES[gm.sky.preset_index]
 		)
+
+	# Dynamic Keyboard / PS3 button prompt bar
+	if gm.gamepad and (gm.gamepad.using_gamepad or gm.gamepad.is_connected_pad()):
+		if gm.gamepad.layout == GamepadController.Layout.PS3_CLASSIC:
+			_lbl_hint.text = "PS3 Classic: L-Stick Steer  •  × Gas  •  □ Brake  •  ○ Handbrake  •  △ Cam  •  Select Reset  •  Start Menu"
+		else:
+			_lbl_hint.text = "PS3: L-Stick Steer  •  R2 Gas  •  L2 Brake  •  ○ Handbrake  •  △ Cam  •  L1/R1 Gears  •  Select Reset  •  Start Menu"
+	else:
+		_lbl_hint.text = "WASD Drive  •  Space Handbrake  •  C Cam  •  T Time  •  V Mute  •  M Mode  •  R Reset  •  Esc Menu"
 
 	_minimap.queue_redraw()
 

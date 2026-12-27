@@ -12,11 +12,11 @@ extends Resource
 # Mass & chassis geometry (meters, kg)
 @export var mass_kg: float = 1380.0
 @export var center_of_mass: Vector3 = Vector3(0.0, 0.36, 0.14)
-@export var wheel_radius: float = 0.325
+@export var wheel_radius: float = 0.316
 @export var track_half_front: float = 0.77
 @export var track_half_rear: float = 0.77
-@export var wheelbase_front_z: float = -1.32   # Godot forward is -Z
-@export var wheelbase_rear_z: float = 1.30
+@export var wheelbase_front_z: float = -1.265   # Godot forward is -Z
+@export var wheelbase_rear_z: float = 1.228
 @export var wheel_attach_y: float = 0.56
 
 # Suspension (bumpy Lebanese mountain tarmac rally setup)

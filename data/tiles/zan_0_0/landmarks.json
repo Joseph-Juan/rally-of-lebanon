@@ -6,7 +6,7 @@
       "type": "church",
       "name": "Church of Saint John the Baptist (Zane)",
       "x": -26.16,
-      "y": 211.998,
+      "y": 212.035,
       "z": 18.72,
       "yaw": 0.6435
     },
@@ -15,7 +15,7 @@
       "type": "ancient_oak",
       "name": "Centuries-Old Zane Square Oak Tree",
       "x": -4.16,
-      "y": 216.403,
+      "y": 216.354,
       "z": 28.72,
       "yaw": 0.0
     },
@@ -24,7 +24,7 @@
       "type": "heritage_house",
       "name": "Traditional 1860 Lebanese Stone House",
       "x": 39.84,
-      "y": 217.525,
+      "y": 217.491,
       "z": -30.27,
       "yaw": -0.5817
     },
@@ -33,7 +33,7 @@
       "type": "village_sign",
       "name": "Zane / \u0632\u0627\u0646 \u2014 580m",
       "x": 54.05,
-      "y": 230.933,
+      "y": 230.225,
       "z": 245.43,
       "yaw": 0.1467
     }

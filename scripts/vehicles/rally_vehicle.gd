@@ -79,7 +79,7 @@ func _ready() -> void:
 		Vector3( spec.track_half_rear,  spec.wheel_attach_y, spec.wheelbase_rear_z),
 	]
 
-	visual_refs = Evo8MeshBuilder.build_evo8(self)
+	visual_refs = LancerEvoVisual.build(self)
 
 	# Subtle tire/dust particle emitters at each wheel
 	for i in range(4):
@@ -135,6 +135,9 @@ func set_headlights_strength(strength: float) -> void:
 	var hmat: StandardMaterial3D = visual_refs.get("head_mat", null)
 	if hmat:
 		hmat.emission_energy_multiplier = 1.2 + strength * 0.4
+	var hmats: Array = visual_refs.get("head_mats", [])
+	for hm in hmats:
+		(hm as StandardMaterial3D).emission_energy_multiplier = 0.7 + strength * 0.55
 
 
 func _physics_process(delta: float) -> void:
@@ -453,18 +456,30 @@ func _apply_aero(_delta: float) -> void:
 func _update_visuals(_delta: float) -> void:
 	var pivots: Array = visual_refs.get("wheel_pivots", [])
 	var spinners: Array = visual_refs.get("wheel_spinners", [])
+	var rests: Array = visual_refs.get("wheel_rest_positions", [])
+	var is_glb := bool(visual_refs.get("is_glb_model", false))
+
 	for i in range(mini(4, pivots.size())):
 		var piv: Node3D = pivots[i]
 		var spn: Node3D = spinners[i]
-		var wp := wheel_local_pos[i]
-		var drop := spec.rest_length - wheel_compression[i]
-		piv.position = Vector3(wp.x, wp.y - drop, wp.z)
+		if is_glb and rests.size() == 4:
+			var rest: Vector3 = rests[i]
+			var travel := clampf(wheel_compression[i] - 0.085, -0.09, 0.08)
+			piv.position = Vector3(rest.x, rest.y + travel, rest.z)
+		else:
+			var wp := wheel_local_pos[i]
+			var drop := spec.rest_length - wheel_compression[i]
+			piv.position = Vector3(wp.x, wp.y - drop, wp.z)
 		piv.rotation.y = steer_angle_rad if i < 2 else 0.0
 		spn.rotation.x = wheel_spin_angle[i]
 
+	var braking := (brake_in > 0.15 or handbrake_on)
 	var tmat: StandardMaterial3D = visual_refs.get("tail_mat", null)
 	if tmat:
-		tmat.emission_energy_multiplier = 4.2 if (brake_in > 0.15 or handbrake_on) else 0.7
+		tmat.emission_energy_multiplier = 4.2 if braking else 0.7
+	var bmats: Array = visual_refs.get("brake_mats", [])
+	for bm in bmats:
+		(bm as StandardMaterial3D).emission_energy_multiplier = 4.2 if braking else 0.35
 
 	var flame: MeshInstance3D = visual_refs.get("exhaust_flame", null)
 	if flame:

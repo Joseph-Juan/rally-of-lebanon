@@ -139,7 +139,7 @@ func _build_ui() -> void:
 	_lbl_hint = Label.new()
 	_lbl_hint.add_theme_font_size_override("font_size", 13)
 	_lbl_hint.add_theme_color_override("font_color", Color(0.95, 0.95, 0.93, 0.95))
-	_lbl_hint.text = "WASD Drive  •  Space Handbrake  •  C Camera  •  T Time  •  M Rally/Free Roam  •  R Reset  •  F3 Telemetry  •  Esc Menu"
+	_lbl_hint.text = "WASD Drive  •  Space Handbrake  •  C Cam  •  T Time  •  V Mute  •  M Mode  •  R Reset  •  Esc Menu"
 	hint_panel.add_child(_lbl_hint)
 
 	_lbl_telemetry = Label.new()
@@ -185,7 +185,7 @@ func _build_ui() -> void:
 	spd_box.add_child(_lbl_speed)
 
 	var unit_lbl := Label.new()
-	unit_lbl.text = "KM/H  •  EVO VIII 4G63T"
+	unit_lbl.text = "KM/H  •  LANCER EVO 4G63T"
 	unit_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	unit_lbl.add_theme_font_size_override("font_size", 11)
 	unit_lbl.add_theme_color_override("font_color", Color(0.75, 0.78, 0.82))

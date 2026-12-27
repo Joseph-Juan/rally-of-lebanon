@@ -213,6 +213,8 @@ func _process(delta: float) -> void:
 		cycle_quality()
 	if Input.is_action_just_pressed("toggle_telemetry"):
 		hud.toggle_telemetry()
+	if Input.is_action_just_pressed("toggle_mute"):
+		_show_toast("Audio: " + ("MUTED" if audio_sys.toggle_mute() else "ON"))
 	if Input.is_action_just_pressed("pause"):
 		menu.toggle_pause()
 

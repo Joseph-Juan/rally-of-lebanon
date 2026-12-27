@@ -33,29 +33,30 @@ Built as a modular **Lebanon Driving Platform**:
 | Cycle Time of Day (Morning / Sunset / Night) | `T` | — |
 | Cycle Graphics Quality (Low / Med / High) | `F1` | — |
 | Toggle Telemetry Overlay | `F3` | — |
+| Toggle Audio Mute | `V` | — |
 | Pause / Mode & Gearbox Menu | `Esc` | — |
 
 ---
 
-## What's Inside
+## What's Inside (v0.2)
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
 Generated automatically by `tools/fetch_zan_map.py` and `tools/build_zan_tile.py`:
-- **Elevation:** Real **AWS Terrarium DEM** (`zoom 13`), `221 × 221` heightmap (`369.7m – 726.9m` ASL, Zane village center at `583.0m` ASL).
-- **Roads:** `62` smoothed **OpenStreetMap** driveable roads with carved roadbeds, tarmac ribbons, weathered edge markings, dusty tan shoulders, embankment skirts, and `11` W-beam guardrail runs along steep drop-offs.
+- **Elevation:** Real **AWS Terrarium DEM** (`zoom 13`), **`331 × 331`** heightmap (`369.6m – 727.0m` ASL, Zane village center at `583.0m` ASL).
+- **Roads:** `62` smoothed **OpenStreetMap** driveable roads with carved roadbeds and **exact triangle-plane clearance verification** (`max(terrain - asphalt) = -0.380m` across all 62 roads & 5 lateral offsets — zero ground poking through asphalt!). Includes tarmac ribbons, dusty tan shoulders, embankment skirts, and **`14` solid W-beam guardrail runs** with deflect `StaticBody3D` collision walls.
 - **Stage SS1:** `2157m` along real OSM `way 103145387`, with `12` auto-generated co-driver pacenotes from real road curvature, start/finish gantries, sector splits, best-time persistence (`user://zan_ss1_best.json`), and ghost replay.
 - **Buildings & Landmarks:** `86` Lebanese limestone structures (`53` real OSM footprints + `33` village-center stone houses), plus Zane's hero square landmarks:
   - **Church of Saint John the Baptist** (limestone nave, belfry bell tower, brass bell, cross)
   - **Centuries-Old Oak Tree**
   - **Traditional 1860 Triple-Arch Stone House**
   - **Bilingual Village Sign** (`ZANE زان — 580m • BATROUN`)
-- **Foliage:** `920` GPU-instanced Mediterranean trees (`olive`, `oak`, `cypress`) + `600` shrubs scaled by graphics preset.
+- **Foliage:** `920` GPU-instanced organic 3-lobe Mediterranean trees (`olive`, `oak`, `cypress`) + `600` shrubs scaled by graphics preset.
 
-### Mitsubishi Lancer Evolution VIII (N4)
-- **Data-driven `CarSpec`** (`scripts/vehicles/car_spec.gd`) so adding future cars (Rally2, Evo IX, Rally4, etc.) only requires a new config + mesh.
+### Real 3D Mitsubishi Lancer Evolution (Group N4 Rally Spec)
+- **3D Model (`assets/cars/lancer_evo.glb`):** Real **Mitsubishi Lancer Evolution VI (Tommi Mäkinen Edition)** (`CC BY 4.0`, see [CREDITS.md](CREDITS.md)) with interior Recaro seats, hood vents, white rally wheels, red Brembo calipers, working headlights, and dynamic brake lights — rigged with live steering, spinning, and suspension travel! *(Procedural `Evo8MeshBuilder` remains as fallback.)*
+- **Data-driven `CarSpec`** (`scripts/vehicles/car_spec.gd`) so adding future cars (Evo VIII, Rally2, Rally4, etc.) only requires a new config + `.glb` model.
 - **Custom 120 Hz raycast suspension** (`scripts/vehicles/rally_vehicle.gd`): anti-roll bars, bump/rebound damping, hill-hold start braking, simplified Pacejka combined-slip tire model with friction ellipse, per-surface grip (`tarmac` / `shoulder` / `dirt`), **4G63T turbocharger spool (1.45 bar)**, 5-speed close-ratio rally gearbox, rear-biased **AWD (44/56)**, hydraulic handbrake hairpin breakaway, dust particles, and anti-lag exhaust pops.
-- **Procedural 3D Evo VIII** (`scripts/vehicles/evo8_mesh_builder.gd`): pearl-white rally livery, `#8` door number plates, hood heat extractor vent, visible FMIC core, roof scoop, tall rear wing, working headlights/brake lights, and gunmetal multi-spoke wheels with red Brembo calipers.
-- **Procedural Audio** (`scripts/vehicles/rally_audio.gd`): real-time `AudioStreamGenerator` synthesizing the 4G63T engine note, turbo whistle, anti-lag pops, tire squeal, and gravel rumble.
+- **Warm Procedural Audio** (`scripts/vehicles/rally_audio.gd`): 44.1 kHz 2-pole low-pass filtered **4G63T exhaust synth** (eliminates high-RPM sine whine), soft blow-off valve flutter (`stu-tu-tu`) on throttle lift from boost, deep muffled backfire thumps, band-passed tire scrub noise, gravel rumble, and instant **`V` Mute**.
 
 ---
 

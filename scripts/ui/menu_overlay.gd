@@ -71,12 +71,16 @@ func _build_ui() -> void:
 		gm.vehicle.auto_transmission = not gm.vehicle.auto_transmission
 		_refresh_info()
 	)
+	_add_btn(vb, "Toggle Audio Mute (V)", func():
+		gm.audio_sys.toggle_mute()
+		_refresh_info()
+	)
 
 
 func _add_btn(parent: Node, label: String, cb: Callable) -> void:
 	var b := Button.new()
 	b.text = label
-	b.custom_minimum_size = Vector2(360, 36)
+	b.custom_minimum_size = Vector2(360, 34)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 
@@ -84,8 +88,9 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> void:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	_lbl_info.text = "Car: Evo VIII N4  •  GFX: %s  •  Time: %s  •  Box: %s" % [
+	_lbl_info.text = "Lancer Evo  •  GFX: %s  •  Time: %s  •  Box: %s  •  Audio: %s" % [
 		GameManager.QUALITY_NAMES[gm.quality_level],
 		SkyAndLighting.PRESET_NAMES[gm.sky.preset_index],
 		"AUTO" if gm.vehicle.auto_transmission else "MANUAL",
+		"MUTED" if gm.audio_sys.muted else "ON",
 	]

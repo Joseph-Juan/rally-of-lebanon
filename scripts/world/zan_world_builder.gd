@@ -244,7 +244,7 @@ func _build_roads() -> void:
 		var width := float(r.get("width", 5.6))
 		var is_ss1 := bool(r.get("is_ss1", false))
 		var hw := width * 0.5
-		var road_y_off := 0.14 if is_ss1 else 0.10  # priority lift eliminates junction Z-fighting
+		var road_y_off := 0.20 if is_ss1 else 0.16  # priority lift eliminates junction Z-fighting & terrain poke-through
 
 		var pts: Array[Vector3] = []
 		var pts2: Array[Vector2] = []
@@ -261,7 +261,7 @@ func _build_roads() -> void:
 
 		var v_acc := 0.0
 		var sh_w := 1.65
-		var skirt_drop := 1.25
+		var skirt_drop := 1.65
 
 		for i in range(pts.size()):
 			var p := pts[i]
@@ -363,6 +363,10 @@ func _build_guardrails(parent: Node3D, runs: Array) -> void:
 	mat_refl.emission = Color(0.95, 0.16, 0.12)
 	mat_refl.emission_energy_multiplier = 0.65
 
+	var barrier_phys := PhysicsMaterial.new()
+	barrier_phys.friction = 0.22
+	barrier_phys.bounce = 0.06
+
 	for run in runs:
 		for i in range(run.size() - 1):
 			var a := Vector3(float(run[i][0]), float(run[i][1]), float(run[i][2]))
@@ -374,12 +378,25 @@ func _build_guardrails(parent: Node3D, runs: Array) -> void:
 			var mid := (a + b) * 0.5
 			var beam := MeshInstance3D.new()
 			var bm := BoxMesh.new()
-			bm.size = Vector3(0.16, 0.30, len_m + 0.08)
+			bm.size = Vector3(0.18, 0.34, len_m + 0.14)
 			beam.mesh = bm
 			beam.material_override = mat_steel
 			beam.position = mid + Vector3(0.0, 0.62, 0.0)
 			parent.add_child(beam)
 			beam.look_at(b + Vector3(0.0, 0.62, 0.0), Vector3.UP)
+
+			# Solid barrier collider (prevents car pass-through & scrapes/deflects cleanly!)
+			var sb := StaticBody3D.new()
+			sb.physics_material_override = barrier_phys
+			sb.set_meta("surface_type", "barrier")
+			sb.position = mid + Vector3(0.0, 0.68, 0.0)
+			var cs := CollisionShape3D.new()
+			var box := BoxShape3D.new()
+			box.size = Vector3(0.55, 1.35, len_m + 0.28)
+			cs.shape = box
+			sb.add_child(cs)
+			parent.add_child(sb)
+			sb.look_at(b + Vector3(0.0, 0.68, 0.0), Vector3.UP)
 
 			# Vertical post + red safety reflector every ~5m
 			var post := MeshInstance3D.new()
@@ -734,16 +751,40 @@ func _spawn_tree_multimesh(parent: Node3D, node_name: String, items: Array, trun
 	cyl.radial_segments = 6
 	mm_t.mesh = cyl
 
-	# Canopy MultiMesh
+	# Canopy MultiMesh — organic 3-lobe cluster for olive/oak, tapered spire for cypress
 	var mm_c := MultiMesh.new()
 	mm_c.transform_format = MultiMesh.TRANSFORM_3D
 	mm_c.instance_count = count
-	var sp := SphereMesh.new()
-	sp.radius = canopy_r
-	sp.height = canopy_h
-	sp.radial_segments = 8
-	sp.rings = 5
-	mm_c.mesh = sp
+	if canopy_h > canopy_r * 3.0:
+		# Mediterranean Cypress spire
+		var sp := SphereMesh.new()
+		sp.radius = canopy_r
+		sp.height = canopy_h
+		sp.radial_segments = 8
+		sp.rings = 5
+		mm_c.mesh = sp
+	else:
+		var st_c := SurfaceTool.new()
+		var lobes := [
+			[Vector3(0.0, 0.0, 0.0), canopy_r * 0.92, canopy_h * 0.88],
+			[Vector3(canopy_r * 0.45, -canopy_h * 0.10, canopy_r * 0.25), canopy_r * 0.72, canopy_h * 0.72],
+			[Vector3(-canopy_r * 0.42, -canopy_h * 0.06, -canopy_r * 0.28), canopy_r * 0.76, canopy_h * 0.76],
+		]
+		var first_lobe := true
+		for lobe in lobes:
+			var lmesh := SphereMesh.new()
+			lmesh.radius = lobe[1]
+			lmesh.height = lobe[2]
+			lmesh.radial_segments = 7
+			lmesh.rings = 4
+			var xf_l := Transform3D(Basis.IDENTITY, lobe[0])
+			if first_lobe:
+				st_c.create_from(lmesh, 0)
+				first_lobe = false
+			else:
+				st_c.append_from(lmesh, 0, xf_l)
+		st_c.generate_normals()
+		mm_c.mesh = st_c.commit()
 
 	for i in range(count):
 		var e: Array = items[i]

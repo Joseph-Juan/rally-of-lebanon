@@ -1,21 +1,38 @@
 class_name RallyAudio
 extends Node
 
-## Real-time procedural AudioStreamGenerator synthesizing:
-##  - 4G63T inline-4 engine note & exhaust harmonics
-##  - Turbocharger whistle + blow-off flutter on lift
-##  - Tire squeal scaled by slip ratio on tarmac
-##  - Shoulder/dirt gravel rumble
+## Warm, deep 4G63T procedural audio synthesizer (NO shrill sine whine!).
+##  - Inline-4 exhaust: warm sawtooth + sub-octave + subtle 2nd harmonic -> tanh overdrive
+##    -> 2-pole State-Variable Low-Pass Filter (rolls off harsh high frequencies smoothly)
+##  - Soft blow-off valve flutter ("stu-tu-tu") ONLY on throttle lift from > 0.45 bar boost
+##  - Deep muffled backfire thumps (< 220 Hz)
+##  - Soft band-passed tire scrub noise (NO pure-sine screech!) & warm gravel rumble
+##  - Instant Mute toggle via V key or Esc menu
 
 var vehicle: RallyVehicle
+var muted: bool = false
+var last_sample: float = 0.0  # exposed for automated finite/no-clip test verification
+
 var _player: AudioStreamPlayer
 var _gen: AudioStreamGenerator
 var _pb: AudioStreamGeneratorPlayback
 
-var _sample_rate: float = 22050.0
+var _sample_rate: float = 44100.0
 var _phase_eng: float = 0.0
-var _phase_turbo: float = 0.0
-var _phase_squeal: float = 0.0
+var _phase_sub: float = 0.0
+var _phase_h2: float = 0.0
+var _bov_timer: float = 0.0
+var _bov_phase: float = 0.0
+var _prev_throttle: float = 0.0
+var _prev_boost: float = 0.0
+
+# 2-pole SVF low-pass state (engine exhaust)
+var _svf_lp: float = 0.0
+var _svf_bp: float = 0.0
+# Soft one-pole filter states (BOV, backfire, tire scrub, gravel)
+var _noise_lp: float = 0.0
+var _tire_lp1: float = 0.0
+var _tire_lp2: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -26,13 +43,19 @@ func _ready() -> void:
 	_gen.mix_rate = _sample_rate
 	_gen.buffer_length = 0.08
 	_player.stream = _gen
-	_player.volume_db = -8.0
+	_player.volume_db = -10.0
 	add_child(_player)
 	_player.play()
 	_pb = _player.get_stream_playback() as AudioStreamGeneratorPlayback
 
 
-func _process(_delta: float) -> void:
+func toggle_mute() -> bool:
+	muted = not muted
+	_player.volume_db = -80.0 if muted else -10.0
+	return muted
+
+
+func _process(delta: float) -> void:
 	if _pb == null or vehicle == null:
 		return
 	var frames := _pb.get_frames_available()
@@ -41,45 +64,87 @@ func _process(_delta: float) -> void:
 
 	var rpm := vehicle.engine_rpm
 	var throttle := vehicle.throttle_in
-	var boost_01 := clampf(vehicle.boost_bar / 1.45, 0.0, 1.0)
+	var boost_bar := vehicle.boost_bar
 	var slip := vehicle.avg_slip_ratio
 	var is_dirt := (vehicle.primary_surface != "tarmac")
-	var spd_01 := clampf(vehicle.speed_kmh / 120.0, 0.0, 1.0)
+	var spd_01 := clampf(vehicle.speed_kmh / 140.0, 0.0, 1.0)
+	var rpm_01 := clampf((rpm - 1000.0) / 6500.0, 0.0, 1.0)
 
-	# Inline-4 firing frequency = RPM / 60 * 2
-	var eng_freq := maxf(28.0, (rpm / 60.0) * 2.0)
-	var turbo_freq := 1400.0 + boost_01 * 2100.0
-	var squeal_freq := 920.0 + slip * 260.0
+	# Detect throttle lift off boost -> brief soft BOV flutter ("stu-tu-tu")
+	if _prev_throttle > 0.55 and throttle < 0.15 and _prev_boost > 0.45:
+		_bov_timer = 0.26
+		_bov_phase = 0.0
+	_prev_throttle = throttle
+	_prev_boost = boost_bar
+	if _bov_timer > 0.0:
+		_bov_timer = maxf(0.0, _bov_timer - delta)
 
+	# Inline-4 firing frequency: 35 Hz idle -> 250 Hz redline
+	var f0 := maxf(28.0, (rpm / 60.0) * 2.0)
 	var inv_sr := 1.0 / _sample_rate
-	var backfire_amp := 0.22 if vehicle.backfire_timer > 0.0 else 0.0
+
+	# 2-pole SVF low-pass coefficient (smooth deep exhaust warmth, zero shrill whine!)
+	var cutoff := clampf(lerpf(210.0, 580.0, rpm_01) + throttle * 140.0, 140.0, 950.0)
+	var f_svf := clampf(2.0 * sin(PI * cutoff * inv_sr), 0.005, 0.35)
+	var q_damp := 0.85  # ~Q=1.15 gentle warmth, never ringing
+
+	var backfire_on := (vehicle.backfire_timer > 0.0)
+	var bov_active := (_bov_timer > 0.0)
+	var bov_env_base := clampf(_bov_timer / 0.26, 0.0, 1.0)
 
 	for _i in range(frames):
-		_phase_eng = fmod(_phase_eng + eng_freq * inv_sr, 1.0)
-		_phase_turbo = fmod(_phase_turbo + turbo_freq * inv_sr, 1.0)
-		_phase_squeal = fmod(_phase_squeal + squeal_freq * inv_sr, 1.0)
+		if muted:
+			_pb.push_frame(Vector2.ZERO)
+			continue
 
-		# Gritty 4G63 exhaust tone (fundamental + 2nd/3rd harmonics + rasp)
-		var e1 := sin(_phase_eng * TAU)
-		var e2 := sin(_phase_eng * TAU * 2.0) * 0.55
-		var e3 := sin(_phase_eng * TAU * 0.5) * 0.35
-		var exhaust_gain := 0.14 + throttle * 0.18
-		var sig := (e1 * 0.6 + e2 * 0.5 + e3 * 0.45) * exhaust_gain
+		_phase_eng = fmod(_phase_eng + f0 * inv_sr, 1.0)
+		_phase_sub = fmod(_phase_sub + (f0 * 0.5) * inv_sr, 1.0)
+		_phase_h2 = fmod(_phase_h2 + (f0 * 2.0) * inv_sr, 1.0)
 
-		# Turbo whistle
-		sig += sin(_phase_turbo * TAU) * boost_01 * 0.045
+		# Warm sawtooth fundamental + chesty sub-octave + modest 2nd harmonic
+		var saw := (_phase_eng * 2.0 - 1.0) * 0.52
+		var sub := sin(_phase_sub * TAU) * 0.34
+		var h2 := sin(_phase_h2 * TAU) * 0.20
+		var raw_eng := saw + sub + h2
 
-		# Tire squeal (tarmac)
-		if not is_dirt and slip > 0.45 and spd_01 > 0.12:
-			var sq := clampf((slip - 0.45) * 1.4, 0.0, 1.0) * spd_01
-			sig += sin(_phase_squeal * TAU) * sq * 0.065
+		# Soft warm exhaust overdrive
+		var driven := tanh(raw_eng * (1.25 + throttle * 1.05))
 
-		# Gravel/shoulder noise + anti-lag pop
-		var n := _rng.randf_range(-1.0, 1.0)
+		# 2-pole State-Variable Low-Pass Filter removes harsh > 1 kHz fizz
+		_svf_lp += f_svf * _svf_bp
+		var hp := driven - _svf_lp - q_damp * _svf_bp
+		_svf_bp += f_svf * hp
+		var exh_gain := 0.24 + throttle * 0.20
+		var sig := _svf_lp * exh_gain
+
+		# Low-passed noise source reused for BOV flutter, muffled backfire & gravel
+		var white := _rng.randf_range(-1.0, 1.0)
+		_noise_lp += (white - _noise_lp) * 0.032  # ~220 Hz deep rumble
+
+		# Deep muffled backfire pop (< 220 Hz)
+		if backfire_on:
+			sig += _noise_lp * 0.42
+
+		# Soft BOV flutter ("stu-tu-tu" at 16 Hz, subtle & low-passed)
+		if bov_active:
+			_bov_phase = fmod(_bov_phase + 16.0 * inv_sr, 1.0)
+			var flutter := pow(0.5 + 0.5 * sin(_bov_phase * TAU), 2.0)
+			_tire_lp1 += (white - _tire_lp1) * 0.14
+			_tire_lp2 += (_tire_lp1 - _tire_lp2) * 0.14
+			sig += _tire_lp2 * flutter * bov_env_base * 0.095
+
+		# Soft band-passed tire scrub noise (only during genuine hard slip, NO sine whine!)
+		if not is_dirt and slip > 0.55 and spd_01 > 0.12:
+			_tire_lp1 += (white - _tire_lp1) * 0.11
+			_tire_lp2 += (_tire_lp1 - _tire_lp2) * 0.11
+			var bp_tire := _tire_lp1 - _tire_lp2
+			var sq := clampf((slip - 0.55) * 1.1, 0.0, 1.0) * spd_01
+			sig += bp_tire * sq * 0.12
+
+		# Soft gravel/shoulder rumble (< 260 Hz)
 		if is_dirt and spd_01 > 0.05:
-			sig += n * spd_01 * 0.14
-		if backfire_amp > 0.0:
-			sig += n * backfire_amp
+			sig += _noise_lp * spd_01 * 0.36
 
-		sig = clampf(sig, -0.75, 0.75)
+		sig = clampf(sig, -0.72, 0.72)
+		last_sample = sig
 		_pb.push_frame(Vector2(sig, sig))

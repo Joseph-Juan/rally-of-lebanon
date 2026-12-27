@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 TILE_SIZE_M = 2200.0
-GRID_RES = 221  # 10.0m per vertex -> crisp hillside + lightweight 97k tris
+GRID_RES = 331  # ~6.67m per vertex -> crisp hillside + zero roadbed poke-through
 CLIP_HALF_M = 1000.0
 ROAD_RESAMPLE_M = 5.0
 SS1_OSM_WAY_ID = 103145387
@@ -79,6 +79,28 @@ def sample_heightmap(hm: np.ndarray, x: float, z: float) -> float:
     h01 = float(hm[iz + 1, ix])
     h11 = float(hm[iz + 1, ix + 1])
     return (h00 * (1.0 - tx) + h10 * tx) * (1.0 - tz) + (h01 * (1.0 - tx) + h11 * tx) * tz
+
+
+def sample_terrain_tri(hm: np.ndarray, x: float, z: float) -> tuple[float, tuple[tuple[int, int], tuple[int, int], tuple[int, int]]]:
+    """Exact height of the terrain triangle matching zan_world_builder.gd winding."""
+    half = TILE_SIZE_M * 0.5
+    step = TILE_SIZE_M / (GRID_RES - 1)
+    gx = max(0.0, min(GRID_RES - 1.001, (x + half) / step))
+    gz = max(0.0, min(GRID_RES - 1.001, (z + half) / step))
+    ix, iz = int(gx), int(gz)
+    tx, tz = gx - ix, gz - iz
+    h00 = float(hm[iz, ix])
+    h10 = float(hm[iz, ix + 1])
+    h01 = float(hm[iz + 1, ix])
+    h11 = float(hm[iz + 1, ix + 1])
+    if tx >= tz:
+        # Triangle (i00, i10, i11): plane h = h00 + tx*(h10-h00) + tz*(h11-h10)
+        h = h00 + tx * (h10 - h00) + tz * (h11 - h10)
+        return h, ((iz, ix), (iz, ix + 1), (iz + 1, ix + 1))
+    else:
+        # Triangle (i00, i11, i01): plane h = h00 + tz*(h01-h00) + tx*(h11-h01)
+        h = h00 + tz * (h01 - h00) + tx * (h11 - h01)
+        return h, ((iz, ix), (iz + 1, ix + 1), (iz + 1, ix))
 
 
 def polyline_length(pts: list[tuple[float, float]]) -> float:
@@ -560,11 +582,11 @@ def main() -> int:
                 cx = ax + t * abx
                 cz = az + t * abz
                 d = math.hypot(x - cx, z - cz)
-                inner = hw + 2.4
-                outer = hw + 13.5
+                inner = hw + 3.2
+                outer = hw + 15.0
                 if d >= outer:
                     continue
-                ry = ay + t * (by - ay) - 0.14  # sink terrain slightly under roadbed
+                ry = ay + t * (by - ay) - 0.42  # sink terrain cleanly below roadbed
                 if d <= inner:
                     w_blend = 1.0
                 else:
@@ -581,14 +603,69 @@ def main() -> int:
     for r in roads_out:
         pts = r["points"]
         if not r["is_ss1"]:
-            ys_c = np.array([sample_heightmap(carved_hm, p[0], p[2]) for p in pts], dtype=np.float64)
+            ys_c = np.array([sample_heightmap(carved_hm, p[0], p[2]) + 0.22 for p in pts], dtype=np.float64)
             ys_s = gaussian_smooth_1d(ys_c, 1.2)
             for i in range(len(pts)):
-                pts[i][1] = round(float(max(ys_c[i] - 0.02, min(ys_c[i] + 0.25, ys_s[i]))), 3)
+                pts[i][1] = round(float(max(ys_c[i] - 0.05, min(ys_c[i] + 0.25, ys_s[i]))), 3)
         else:
             for i in range(len(pts)):
-                th = sample_heightmap(carved_hm, pts[i][0], pts[i][2])
-                pts[i][1] = round(float(max(th - 0.02, min(th + 0.35, pts[i][1]))), 3)
+                th = sample_heightmap(carved_hm, pts[i][0], pts[i][2]) + 0.22
+                pts[i][1] = round(float(max(th - 0.05, min(th + 0.35, pts[i][1]))), 3)
+
+    # 6 iterative triangle-plane clearance enforcement passes across ALL 62 roads & 5 lateral offsets
+    # Guarantees terrain triangles strictly stay BELOW the rendered asphalt surface everywhere!
+    for _pass in range(6):
+        lowered = 0
+        for r in roads_out:
+            pts = r["points"]
+            hw = r["width"] * 0.5
+            lat_offsets = (-hw - 0.9, -hw * 0.5, 0.0, hw * 0.5, hw + 0.9)
+            n_pts = len(pts)
+            for i in range(n_pts):
+                px, py, pz = pts[i]
+                p_prev = pts[max(0, i - 1)]
+                p_next = pts[min(n_pts - 1, i + 1)]
+                tx, tz = p_next[0] - p_prev[0], p_next[2] - p_prev[2]
+                tl = math.hypot(tx, tz)
+                if tl < 0.01:
+                    nx, nz = 1.0, 0.0
+                else:
+                    nx, nz = -tz / tl, tx / tl
+                for off in lat_offsets:
+                    sx, sz = px + nx * off, pz + nz * off
+                    tri_h, tri_verts = sample_terrain_tri(carved_hm, sx, sz)
+                    # Want tri_h <= py - 0.22 (asphalt renders at py + 0.16..0.20)
+                    if tri_h > py - 0.22:
+                        deficit = tri_h - (py - 0.26)
+                        for vz, vx in tri_verts:
+                            carved_hm[vz, vx] -= deficit
+                        lowered += 1
+        if lowered == 0:
+            break
+
+    # Hard verification assertion: max(tri_h - (road_y + 0.16)) MUST be <= -0.15m everywhere!
+    worst_clearance = -1e9
+    worst_road_id = ""
+    for r in roads_out:
+        pts = r["points"]
+        hw = r["width"] * 0.5
+        lat_offsets = (-hw - 0.9, -hw * 0.5, 0.0, hw * 0.5, hw + 0.9)
+        n_pts = len(pts)
+        for i in range(n_pts):
+            px, py, pz = pts[i]
+            p_prev = pts[max(0, i - 1)]
+            p_next = pts[min(n_pts - 1, i + 1)]
+            tx, tz = p_next[0] - p_prev[0], p_next[2] - p_prev[2]
+            tl = math.hypot(tx, tz)
+            nx, nz = (1.0, 0.0) if tl < 0.01 else (-tz / tl, tx / tl)
+            for off in lat_offsets:
+                tri_h, _ = sample_terrain_tri(carved_hm, px + nx * off, pz + nz * off)
+                margin = tri_h - (py + 0.16)
+                if margin > worst_clearance:
+                    worst_clearance = margin
+                    worst_road_id = r["id"]
+    print(f"  Asphalt clearance check: max(terrain - asphalt) = {worst_clearance:+.3f}m (worst: {worst_road_id})")
+    assert worst_clearance <= -0.15, f"Terrain poked near asphalt! worst_clearance={worst_clearance:.3f}m on {worst_road_id}"
 
     # Refresh SS1 point copies so gantries, pacenotes, and guardrails match exact seated elevations
     ss1_pts_full = ss1_road["points"]
@@ -624,7 +701,7 @@ def main() -> int:
             drop = my - sample_heightmap(carved_hm, ox, oz)
             # Keep village square slightly open for landmark sightline
             in_sq = math.hypot(mx, mz) < 28.0
-            if drop > 1.25 and not in_sq:
+            if drop > 0.90 and not in_sq:
                 gx = mx + nx * (ss1_road["width"] * 0.5 + 1.05)
                 gz = mz + nz * (ss1_road["width"] * 0.5 + 1.05)
                 cur_run.append([round(gx, 2), round(my + 0.08, 3), round(gz, 2)])

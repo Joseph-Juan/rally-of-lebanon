@@ -56,6 +56,11 @@ func _physics_process(_delta: float) -> bool:
 				var first_road := zr.get_child(0) as MeshInstance3D
 				if first_road:
 					_check_mesh_normals(first_road.mesh, "FirstRoadTarmac")
+			var is_glb := bool(v.visual_refs.get("is_glb_model", false))
+			var piv_cnt: int = (v.visual_refs.get("wheel_pivots", []) as Array).size()
+			print("[Vehicle] is_glb_model=%s wheel_pivots=%d" % [is_glb, piv_cnt])
+			if not is_glb or piv_cnt != 4:
+				_fail("Expected real Lancer Evo GLB with 4 wheel pivots!")
 			print("World loaded: SS1 len=%.1fm, pacenotes=%d, roads=%d" % [w.ss1_length_m, w.ss1_pacenotes.size(), w.all_roads_xz.size()])
 			if w.ss1_length_m < 1800.0:
 				_fail("SS1 length too short: %.1f" % w.ss1_length_m)
@@ -91,11 +96,11 @@ func _physics_process(_delta: float) -> bool:
 				v.speed_kmh, _max_speed_kmh, v.current_gear, int(v.engine_rpm), v.boost_bar, v.wheels_grounded, v.primary_surface, nearest["dist_m"], v.global_position.y - road_y
 			])
 			if _max_speed_kmh < 55.0:
-				_fail("Evo VIII launch too slow! max_speed=%.1f km/h" % _max_speed_kmh)
+				_fail("Evo launch too slow! max_speed=%.1f km/h" % _max_speed_kmh)
 			if absf(v.global_position.y - road_y) > 2.0:
-				_fail("Evo VIII left road vertically during launch (dy=%.2f)" % (v.global_position.y - road_y))
+				_fail("Evo left road vertically during launch (dy=%.2f)" % (v.global_position.y - road_y))
 			if v.global_transform.basis.y.y < 0.7:
-				_fail("Evo VIII flipped during launch (up.y=%.2f)" % v.global_transform.basis.y.y)
+				_fail("Evo flipped during launch (up.y=%.2f)" % v.global_transform.basis.y.y)
 
 			# Start Stage 2: Steer Left + Handbrake Hairpin Test (1.2s = 144 ticks)
 			_yaw_before_steer = v.global_rotation.y
@@ -114,9 +119,52 @@ func _physics_process(_delta: float) -> bool:
 			if rad_to_deg(yaw_delta) < 10.0:
 				_fail("Handbrake turn rotated too little: %.1f deg" % rad_to_deg(yaw_delta))
 			if v.global_transform.basis.y.y < 0.7:
-				_fail("Evo VIII flipped during handbrake turn!")
+				_fail("Evo flipped during handbrake turn!")
 
-			# Stage 3: Check mode, time-of-day, quality & pacenotes
+			# Stage 3: Solid Guardrail Barrier Collision Test!
+			var gr_runs: Array = w.roads_data["ss1"].get("guardrails", [])
+			if gr_runs.is_empty():
+				_fail("No guardrails available to test collision!")
+				quit(1)
+				return true
+			var run0: Array = gr_runs[0]
+			var mi := mini(2, run0.size() - 2)
+			var ga := Vector3(float(run0[mi][0]), float(run0[mi][1]), float(run0[mi][2]))
+			var gb := Vector3(float(run0[mi + 1][0]), float(run0[mi + 1][1]), float(run0[mi + 1][2]))
+			var gmid := (ga + gb) * 0.5
+			# Determine which side of the barrier faces the road (nearest SS1 point)
+			var road_pt: Vector3 = w.get_nearest_ss1_pose(gmid)["pos"]
+			var toward_road := Vector3(road_pt.x - gmid.x, 0.0, road_pt.z - gmid.z).normalized()
+			var spawn_pos := gmid + toward_road * 3.8
+			spawn_pos.y = road_pt.y + 0.05
+			var into_wall := -toward_road
+			var wall_yaw := atan2(-into_wall.x, -into_wall.z)
+			set_meta("barrier_mid", gmid)
+			set_meta("barrier_road_normal", toward_road)
+			v.reset_to_pose(spawn_pos, wall_yaw)
+			v.frozen_for_countdown = false
+			v.ext_throttle = 1.0
+			v.ext_steer = 0.0
+			v.ext_handbrake = false
+			_stage = 3
+			_ticks = 0
+
+	elif _stage == 3:
+		if _ticks >= 180:
+			var gmid: Vector3 = get_meta("barrier_mid")
+			var road_n: Vector3 = get_meta("barrier_road_normal")
+			var signed_dist := (v.global_position - gmid).dot(road_n)
+			print("[Barrier Test] signed_dist_from_guardrail=%.2fm (>0 = stayed on road side!) spd=%.1f km/h" % [signed_dist, v.speed_kmh])
+			if signed_dist < 0.15:
+				_fail("Evo passed through the guardrail barrier! signed_dist=%.2fm" % signed_dist)
+
+			# Check audio synth health
+			var smp := _gm.audio_sys.last_sample
+			print("[Audio] last_sample=%.4f muted=%s" % [smp, _gm.audio_sys.muted])
+			if not is_finite(smp) or absf(smp) > 0.76:
+				_fail("Audio sample out of range or non-finite: %s" % smp)
+
+			# Stage 4: Check mode, time-of-day, quality & pacenotes
 			_gm.start_free_roam()
 			if _gm.mode != GameManager.Mode.FREE_ROAM:
 				_fail("Failed to switch to Free Roam")

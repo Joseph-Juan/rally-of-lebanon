@@ -303,7 +303,7 @@ func _physics_process(_delta: float) -> bool:
 			_gm.gamepad.poll_frame(0.016, false, false)
 
 			# Check built-in CloudUpdater manifest & ZIP extraction
-			if _gm.updater == null or _gm.updater.local_build != 5 or _gm.updater.local_version != "v0.5":
+			if _gm.updater == null or _gm.updater.local_build != 6 or _gm.updater.local_version != "v0.5.1":
 				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
 					_gm.updater.local_build if _gm.updater else -1,
 					_gm.updater.local_version if _gm.updater else "null"
@@ -408,6 +408,11 @@ func _check_your_layout(pad: GamepadController) -> void:
 
 func _check_mapper(pad: GamepadController) -> void:
 	var wizard := _gm.menu
+	# Physical Windows button numbers confirmed on the GUO HUA PS3 pad.
+	var profile := FileAccess.get_file_as_string(GamepadController.GUO_HUA_MAPPING).strip_edges().split(",")
+	for entry in ["a:b14", "x:b15", "b:b13", "y:b12", "righttrigger:b9", "lefttrigger:b8"]:
+		if not profile.has(entry):
+			_fail("Missing GUO HUA binding %s" % entry)
 	if pad._full_axis_strength(5, 0.0, -1.0) != 0.0 or pad._full_axis_strength(5, -1.0, -1.0) != 0.0:
 		_fail("Uninitialized or resting trigger generated throttle")
 	if pad._full_axis_strength(5, 0.0, -1.0) != 0.5 or pad._full_axis_strength(4, -1.0, 1.0) != 1.0:
@@ -448,13 +453,58 @@ func _check_mapper(pad: GamepadController) -> void:
 	wizard._assign_binding("square", {"type":"button", "index":0})
 	if not mapped["cross"].is_empty():
 		_fail("Button remap left a duplicate binding")
+	# Simulate a driver whose button events never reach the wizard's _input.
+	wizard._cancel_wizard()
+	wizard.start_calibration_wizard()
+	wizard.set_process_input(false)
+	wizard._wiz_index = 2
+	wizard._step_cooldown = 0.0
+	for button_index: int in [2, 0]:
+		var step_index: int = wizard._wiz_index
+		_send_test_button(button_index, true)
+		wizard._reset_buttons(0)
+		wizard._poll_buttons(0)
+		if wizard._waiting_release:
+			_fail("Previously held button captured at step start")
+		_send_test_button(button_index, false)
+		wizard._poll_buttons(0)
+		_send_test_button(button_index, true)
+		wizard._poll_buttons(0)
+		if not wizard._waiting_release or wizard._held_binding != {"type": "button", "index": button_index}:
+			_fail("Polled button was not captured")
+			_send_test_button(button_index, false)
+			break
+		wizard._check_release(0, 0.13)
+		if wizard._wiz_index != step_index:
+			_fail("Held button advanced the wizard")
+		_send_test_button(button_index, false)
+		wizard._check_release(0, 0.13)
+		var key: String = str(MenuOverlay.WIZARD_STEPS[step_index]["key"])
+		if wizard._wiz_index != step_index + 1 or wizard._draft_map[key] != [{"type": "button", "index": button_index}]:
+			_fail("Polled button did not bind and advance once")
+		_send_test_button(button_index, true)
+		wizard._poll_buttons(0)
+		if wizard._waiting_release:
+			_fail("Second tap stole the previous step's button")
+		_send_test_button(button_index, false)
+		wizard._poll_buttons(0)
+	wizard.set_process_input(true)
 	wizard._cancel_wizard()
 	wizard.toggle_pause()
 	_gm._maybe_auto_calibrate()
 	if wizard.is_open():
 		_fail("Auto setup reopened in the same session")
 	pad.active_device = -1
-	print("[Mapper] first connect, holds, trigger ranges, opposite axes and deduplication OK")
+	print("[Mapper] first connect, Square/Cross polling, holds, trigger ranges, opposite axes and deduplication OK")
+
+
+func _send_test_button(index: int, pressed: bool) -> void:
+	var event := InputEventJoypadButton.new()
+	event.device = 0
+	event.button_index = index as JoyButton
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 
 
 func _check_mesh_normals(mesh: Mesh, label: String) -> void:

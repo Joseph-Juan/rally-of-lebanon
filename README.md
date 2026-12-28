@@ -8,7 +8,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start & 1-Click Cloud Updates (v0.5)
+## Quick Start & 1-Click Cloud Updates (v0.5.1)
 
 1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
 2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
@@ -23,6 +23,8 @@ Built as a modular **Lebanon Driving Platform**:
 **Your Layout** is the default in v0.5. Move the right stick to steer and the left stick to look around. Release the left stick to center the camera. Use **Layout** in the pause menu to cycle through all four presets.
 
 ### Set up your PS3 controller
+
+If v0.5 setup is stuck on × or □, press **Esc** to leave setup and open the pause menu with **Esc** if needed. Choose **Install Cloud Update (v0.5.1)**. On Windows the launcher now supplies a dedicated profile for the 19-button GUO HUA PS3 GamePad. Setup checks for held buttons as well as quick taps. If setup already finished with skipped buttons, reopen it from the pause menu.
 
 Setup opens automatically the first time the game detects a controller without a compatible saved map. If you used v0.4, map your controller once more. Press and hold each control until the prompt turns green, then release it. Move each stick fully in the direction shown. The game learns the opposite direction automatically.
 
@@ -52,7 +54,7 @@ L3 (left stick click) has no driving action in Your Layout. Setup includes it fo
 
 ---
 
-## What's Inside (v0.5)
+## What's Inside (v0.5.1)
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
 Generated automatically by `tools/fetch_zan_map.py` and `tools/build_zan_tile.py`:

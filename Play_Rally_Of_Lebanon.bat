@@ -46,5 +46,7 @@ if not exist "%GAME_DIR%\.godot" (
 )
 
 echo Launching Rally of Lebanon...
+rem This 19-button pad shares Sony's USB IDs. Give SDL its exact device mapping before startup.
+if not defined SDL_GAMECONTROLLERCONFIG set /p "SDL_GAMECONTROLLERCONFIG="<"%GAME_DIR%\data\controllers\guo_hua_windows.txt"
 start "" "%GODOT_EXE%" --path "%GAME_DIR%"
 exit /b 0

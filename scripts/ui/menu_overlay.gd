@@ -81,6 +81,8 @@ var _is_calibrating: bool = false
 var _wiz_index: int = 0
 var _draft_map: Dictionary = {}
 var _axis_holds: Array[AxisHold] = []
+var _already_down: Dictionary = {}
+var _learned_buttons: Dictionary = {}
 var _release_time: float = 0.0
 var _pending_trigger: Dictionary = {}
 var _trigger_wait: float = 0.0
@@ -161,7 +163,9 @@ func _process(delta: float) -> void:
 		elif _waiting_release:
 			_check_release(dev, delta)
 		elif _step_cooldown <= 0.0:
-			_poll_axes(dev, delta)
+			_poll_buttons(dev)
+			if not _waiting_release:
+				_poll_axes(dev, delta)
 			if not _pending_trigger.is_empty():
 				_trigger_wait -= delta
 				if _trigger_wait <= 0.0:
@@ -209,19 +213,50 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		return
 
-	if _waiting_release or _step_cooldown > 0.0:
-		return
-
 	if event is InputEventJoypadButton and event.device == gm.gamepad.get_active_pad():
-		if event.pressed and not WIZARD_STEPS[_wiz_index].has("opposite"):
-			var binding := {"type": "button", "index": int(event.button_index)}
-			# Drivers may report both a button and an axis for the same trigger.
-			# Give the axis time to qualify so pressure stays proportional.
-			if WIZARD_STEPS[_wiz_index]["key"] in ["l2", "r2"]:
-				_pending_trigger = binding
-				_trigger_wait = 0.45
-			else:
-				_capture(binding)
+		if not event.pressed:
+			_already_down.erase(int(event.button_index))
+		elif not _waiting_release and _step_cooldown <= 0.0:
+			_accept_button(int(event.button_index))
+
+
+# Keep events for quick taps, but also read held buttons when the press event
+# arrived during a transition. Never bind the button that opened the wizard.
+func _reset_buttons(dev: int) -> void:
+	_already_down.clear()
+	if dev >= 0:
+		for index in range(JOY_BUTTON_MAX):
+			if Input.is_joy_button_pressed(dev, index as JoyButton):
+				_already_down[index] = true
+
+
+func _poll_buttons(dev: int) -> void:
+	if WIZARD_STEPS[_wiz_index].has("opposite"):
+		return
+	for index in range(JOY_BUTTON_MAX):
+		if not Input.is_joy_button_pressed(dev, index as JoyButton):
+			_already_down.erase(index)
+		elif not _already_down.has(index):
+			_accept_button(index)
+			return
+
+
+func _accept_button(index: int) -> void:
+	var step: Dictionary = WIZARD_STEPS[_wiz_index]
+	if step.has("opposite") or _already_down.has(index) or not _pending_trigger.is_empty():
+		return
+	if _learned_buttons.has(index):
+		_already_down[index] = true
+		_lbl_wiz_status.text = "Already mapped to %s. Try %s." % [_learned_buttons[index], step["prompt"]]
+		return
+	var binding := {"type": "button", "index": index}
+	# Drivers may report both a button and an axis for the same trigger.
+	# Give the axis time to qualify so pressure stays proportional.
+	if step["key"] in ["l2", "r2"]:
+		_pending_trigger = binding
+		_trigger_wait = 0.45
+	else:
+		_capture(binding)
 
 
 func _poll_axes(dev: int, delta: float) -> void:
@@ -267,7 +302,10 @@ func _check_release(dev: int, delta: float) -> void:
 	_release_time += delta
 	if _release_time < 0.12:
 		return
-	_assign_step(WIZARD_STEPS[_wiz_index], _held_binding)
+	var step: Dictionary = WIZARD_STEPS[_wiz_index]
+	if _held_binding["type"] == "button":
+		_learned_buttons[int(_held_binding["index"])] = step["prompt"]
+	_assign_step(step, _held_binding)
 	_waiting_release = false
 	_held_binding = {}
 	_advance_wizard_step()
@@ -305,6 +343,7 @@ func start_calibration_wizard() -> void:
 		return
 	_is_calibrating = true
 	_wiz_index = 0
+	_learned_buttons.clear()
 	_draft_map = gm.gamepad.get_map_copy()
 	_waiting_release = false
 	_held_binding = {}
@@ -319,9 +358,11 @@ func _show_wizard_step() -> void:
 	var step: Dictionary = WIZARD_STEPS[_wiz_index]
 	_lbl_wiz_step.text = "PS3 CONTROLLER SETUP  —  STEP %d / %d" % [_wiz_index + 1, WIZARD_STEPS.size()]
 	_reset_axis_holds()
+	_reset_buttons(gm.gamepad.get_active_pad())
 	_lbl_wiz_prompt.text = "Press and hold\n%s" % str(step["prompt"])
 	_lbl_wiz_desc.text = "Your Layout • %s" % str(step["desc"])
-	_lbl_wiz_status.text = "Waiting for controller input..."
+	var pad_name := gm.gamepad.device_name
+	_lbl_wiz_status.text = "Listening on %s" % (pad_name if pad_name != "" else "controller")
 	_lbl_wiz_status.add_theme_color_override("font_color", Color(0.86, 0.90, 0.94))
 
 
@@ -488,7 +529,7 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.5"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.5.1"
 	if _lbl_title:
 		_lbl_title.text = "RALLY OF LEBANON — ZANE (%s)" % ver
 	_lbl_info.text = "GFX: %s  •  Time: %s  •  Box: %s  •  Audio: %s" % [

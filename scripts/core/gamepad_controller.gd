@@ -23,6 +23,7 @@ const MAP_SAVE_PATH := "user://ps3_button_map.json"
 const PREFS_SAVE_PATH := "user://controller_prefs.json"
 const MAP_FORMAT_VERSION := 2
 const PREFS_FORMAT_VERSION := 2
+const GUO_HUA_MAPPING := "res://data/controllers/guo_hua_windows.txt"
 
 const LOGICAL_KEYS: Array[String] = [
 	"cross", "square", "circle", "triangle",
@@ -107,6 +108,25 @@ var _select_was_down: bool = false
 var _select_hold_sec: float = 0.0
 var _select_reset_fired: bool = false
 var _menu_nav_cooldown: float = 0.0
+
+
+## Older cloud updaters relaunch Godot directly, bypassing the updated Windows launcher.
+## SDL reads the hardware map before GDScript runs. Relaunch once for this exact pad.
+static func restart_for_controller_mapping() -> bool:
+	if OS.get_name() != "Windows" or DisplayServer.get_name() == "headless" or EngineDebugger.is_active():
+		return false
+	if OS.has_environment("SDL_GAMECONTROLLERCONFIG") or OS.get_cmdline_args().has("--script") or OS.get_cmdline_user_args().has("--pad-restarted"):
+		return false
+	for dev in Input.get_connected_joypads():
+		if Input.get_joy_info(dev).get("raw_name", "") != "GUO HUA PS3 GamePad":
+			continue
+		var mapping := FileAccess.get_file_as_string(GUO_HUA_MAPPING).strip_edges()
+		if not mapping.begins_with(Input.get_joy_guid(dev) + ","):
+			continue
+		OS.set_environment("SDL_GAMECONTROLLERCONFIG", mapping)
+		var args := ["--path", ProjectSettings.globalize_path("res://"), "--", "--pad-restarted"]
+		return OS.create_process(OS.get_executable_path(), args) > 0
+	return false
 
 
 func _ready() -> void:
@@ -397,7 +417,7 @@ func sample_rest_axes() -> Dictionary:
 	var dev: int = get_active_pad()
 	if dev < 0:
 		return rest
-	for ax in range(8):
+	for ax in range(JOY_AXIS_MAX):
 		rest[ax] = Input.get_joy_axis(dev, ax as JoyAxis)
 	return rest
 

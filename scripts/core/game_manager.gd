@@ -46,6 +46,11 @@ var _ghost_accum: float = 0.0
 
 
 func _ready() -> void:
+	if GamepadController.restart_for_controller_mapping():
+		set_process(false)
+		get_tree().quit()
+		return
+
 	# 1. Sky & Mediterranean Lighting
 	sky = SkyAndLighting.new()
 	sky.name = "SkyAndLighting"

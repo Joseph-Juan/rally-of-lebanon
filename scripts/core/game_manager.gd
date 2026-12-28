@@ -245,6 +245,7 @@ func _process(delta: float) -> void:
 	if wiz_open:
 		if cam:
 			cam.look_back = false
+			cam.orbit_input = Vector2.ZERO
 		if gamepad:
 			gamepad.stop_vibration()
 		return
@@ -258,6 +259,7 @@ func _process(delta: float) -> void:
 	if menu_open:
 		if cam:
 			cam.look_back = false
+			cam.orbit_input = Vector2.ZERO
 		if gamepad:
 			menu.handle_pad_nav(gamepad.menu_up, gamepad.menu_down, gamepad.menu_accept)
 			gamepad.stop_vibration()
@@ -266,6 +268,7 @@ func _process(delta: float) -> void:
 	# Active driving hotkeys (keyboard + Gran Turismo 6 PS3 controls)
 	if cam:
 		cam.look_back = Input.is_action_pressed("look_back") or (gamepad != null and gamepad.look_back_held)
+		cam.orbit_input = gamepad.camera_orbit if gamepad != null else Vector2.ZERO
 	if Input.is_action_just_pressed("camera_next") or (gamepad != null and gamepad.just_camera_next):
 		_show_toast("Camera: " + cam.cycle_mode())
 	if Input.is_action_just_pressed("reset_car") or (gamepad != null and gamepad.just_reset_car):

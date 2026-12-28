@@ -2,24 +2,61 @@ class_name MenuOverlay
 extends CanvasLayer
 
 ## Clean pause/mode overlay (Esc or PS3 Start) navigable by mouse and PS3 D-pad + ×.
-## Includes a 15-second "Map / Fix PS3 Controller Buttons" wizard so any Windows PS3
-## DirectInput/USB driver maps cleanly to Gran Turismo 6 controls.
+## Calibrates physical buttons and axes once for all four driving layouts.
 
 const WIZARD_STEPS: Array[Dictionary] = [
-	{"key": "cross", "prompt": "×  (Cross)", "desc": "GT6 Accelerate"},
-	{"key": "square", "prompt": "□  (Square)", "desc": "GT6 Brake"},
-	{"key": "circle", "prompt": "○  (Circle)", "desc": "GT6 Handbrake"},
-	{"key": "triangle", "prompt": "△  (Triangle)", "desc": "GT6 Reverse"},
-	{"key": "l1", "prompt": "L1", "desc": "GT6 Rear View (Look Back)"},
-	{"key": "r1", "prompt": "R1", "desc": "GT6 High / Low Headlight Beams"},
-	{"key": "l2", "prompt": "L2", "desc": "GT6 Shift Down (or Trigger Brake)"},
-	{"key": "r2", "prompt": "R2", "desc": "GT6 Shift Up (or Trigger Gas)"},
-	{"key": "select", "prompt": "SELECT", "desc": "GT6 Change View (Hold = Reset Car)"},
-	{"key": "start", "prompt": "START", "desc": "Pause Menu"},
-	{"key": "steer_left", "prompt": "LEFT STICK — Push LEFT", "desc": "Analog Steering (auto-maps Left & Right)"},
-	{"key": "dpad_left", "prompt": "D-PAD LEFT", "desc": "Directional Steer Left"},
-	{"key": "dpad_right", "prompt": "D-PAD RIGHT", "desc": "Directional Steer Right"},
+	{"key": "r2", "prompt": "R2", "desc": "Gas"},
+	{"key": "l2", "prompt": "L2", "desc": "Brake"},
+	{"key": "square", "prompt": "□  Square", "desc": "Handbrake"},
+	{"key": "cross", "prompt": "×  Cross", "desc": "Change view / Confirm in menus"},
+	{"key": "circle", "prompt": "○  Circle", "desc": "Look back / Close menu"},
+	{"key": "triangle", "prompt": "△  Triangle", "desc": "Reverse"},
+	{"key": "l1", "prompt": "L1", "desc": "Shift down"},
+	{"key": "r1", "prompt": "R1", "desc": "Shift up"},
+	{"key": "select", "prompt": "Select", "desc": "Tap to change view, hold to reset car"},
+	{"key": "start", "prompt": "Start", "desc": "Pause menu"},
+	{"key": "rstick_left", "prompt": "Right stick LEFT", "desc": "Steer left and right", "opposite": "rstick_right"},
+	{"key": "steer_left", "prompt": "Left stick LEFT", "desc": "Rotate camera left and right", "opposite": "steer_right"},
+	{"key": "lstick_up", "prompt": "Left stick UP", "desc": "Move camera up and down", "opposite": "lstick_down"},
+	{"key": "dpad_left", "prompt": "D-pad LEFT", "desc": "Steer left"},
+	{"key": "dpad_right", "prompt": "D-pad RIGHT", "desc": "Steer right"},
+	{"key": "dpad_up", "prompt": "D-pad UP", "desc": "Change time of day"},
+	{"key": "dpad_down", "prompt": "D-pad DOWN", "desc": "Mute / Unmute"},
+	{"key": "r3", "prompt": "R3", "desc": "Click the right stick for high beams"},
+	{"key": "l3", "prompt": "L3", "desc": "Click the left stick (used by GT6 presets)"},
 ]
+
+
+# Track consecutive frames in one direction, even if the driver sends only one motion event.
+class AxisHold:
+	var rest: float
+	var low: float
+	var high: float
+	var held: float = 0.0
+	var direction: float = 0.0
+
+	func _init(initial: float) -> void:
+		rest = initial
+		low = rest
+		high = rest
+
+	func sample(axis: int, value: float, delta: float, trigger: bool) -> Dictionary:
+		low = minf(low, value)
+		high = maxf(high, value)
+		var full: bool = trigger and high - low > 1.4
+		var threshold: float = 0.8 if full else 0.85
+		if signf(value) != direction:
+			direction = signf(value)
+			held = 0.0
+		if absf(value) <= threshold or absf(value - rest) < 0.4:
+			held = 0.0
+			return {}
+		held += delta
+		if full and held >= 0.25:
+			return {"type": "axis_full", "axis": axis, "rest": -direction}
+		if absf(rest) < 0.45 and held >= 0.3:
+			return {"type": "axis", "axis": axis, "dir": direction}
+		return {}
 
 var gm: GameManager
 var _panel: CenterContainer
@@ -43,7 +80,10 @@ var _lbl_wiz_status: Label
 var _is_calibrating: bool = false
 var _wiz_index: int = 0
 var _draft_map: Dictionary = {}
-var _rest_axes: Dictionary = {}
+var _axis_holds: Array[AxisHold] = []
+var _release_time: float = 0.0
+var _pending_trigger: Dictionary = {}
+var _trigger_wait: float = 0.0
 var _waiting_release: bool = false
 var _held_binding: Dictionary = {}
 var _step_cooldown: float = 0.0
@@ -110,10 +150,22 @@ func _process(delta: float) -> void:
 	if _is_calibrating:
 		if _step_cooldown > 0.0:
 			_step_cooldown = maxf(0.0, _step_cooldown - delta)
-		if _waiting_release and not _is_binding_still_held(_held_binding) and _step_cooldown <= 0.0:
+		var dev := gm.gamepad.get_active_pad()
+		if dev < 0:
+			_axis_holds.clear()
+			_pending_trigger = {}
 			_waiting_release = false
-			_held_binding = {}
-			_advance_wizard_step()
+			_lbl_wiz_status.text = "Connect a controller or press Esc to cancel."
+		elif _axis_holds.is_empty():
+			_show_wizard_step()
+		elif _waiting_release:
+			_check_release(dev, delta)
+		elif _step_cooldown <= 0.0:
+			_poll_axes(dev, delta)
+			if not _pending_trigger.is_empty():
+				_trigger_wait -= delta
+				if _trigger_wait <= 0.0:
+					_capture(_pending_trigger)
 		return
 
 	if gm.gamepad and _lbl_pad_live:
@@ -126,6 +178,10 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# Navigation already uses the mapped buttons in handle_pad_nav. Block the
+	# built-in joypad UI actions so one press cannot move focus twice.
+	if _is_open and (event is InputEventJoypadButton or event is InputEventJoypadMotion):
+		get_viewport().set_input_as_handled()
 	if not _is_calibrating or gm == null or gm.gamepad == null:
 		return
 
@@ -156,49 +212,92 @@ func _input(event: InputEvent) -> void:
 	if _waiting_release or _step_cooldown > 0.0:
 		return
 
-	var captured: Dictionary = GamepadController.capture_binding_from_event(event, _rest_axes)
-	if captured.is_empty():
-		return
+	if event is InputEventJoypadButton and event.device == gm.gamepad.get_active_pad():
+		if event.pressed and not WIZARD_STEPS[_wiz_index].has("opposite"):
+			var binding := {"type": "button", "index": int(event.button_index)}
+			# Drivers may report both a button and an axis for the same trigger.
+			# Give the axis time to qualify so pressure stays proportional.
+			if WIZARD_STEPS[_wiz_index]["key"] in ["l2", "r2"]:
+				_pending_trigger = binding
+				_trigger_wait = 0.45
+			else:
+				_capture(binding)
 
+
+func _poll_axes(dev: int, delta: float) -> void:
 	var step: Dictionary = WIZARD_STEPS[_wiz_index]
-	var logical_key: String = str(step["key"])
-	_draft_map[logical_key] = [captured]
+	var key: String = str(step["key"])
+	var trigger: bool = key in ["l2", "r2"]
+	if not trigger and not step.has("opposite") and not key.begins_with("dpad_"):
+		return
+	for axis in range(_axis_holds.size()):
+		var value: float = Input.get_joy_axis(dev, axis as JoyAxis)
+		var captured := _axis_holds[axis].sample(axis, value, delta, trigger)
+		if not captured.is_empty():
+			_capture(captured)
+			return
 
-	# Auto-derive steer_right opposite to steer_left axis
-	if logical_key == "steer_left" and str(captured.get("type", "")) == "axis":
-		_draft_map["steer_right"] = [{
-			"type": "axis",
-			"axis": int(captured.get("axis", 0)),
-			"dir": -float(captured.get("dir", -1.0)),
-		}]
 
-	_held_binding = captured
+func _reset_axis_holds() -> void:
+	_axis_holds.clear()
+	var rest := gm.gamepad.sample_rest_axes()
+	for axis in range(rest.size()):
+		_axis_holds.append(AxisHold.new(float(rest[axis])))
+
+
+func _capture(binding: Dictionary) -> void:
+	_pending_trigger = {}
+	_held_binding = binding
 	_waiting_release = true
-	_step_cooldown = 0.22
-	_lbl_wiz_status.text = "Captured %s — release button to continue..." % GamepadController.format_binding(captured)
+	_release_time = 0.0
+	_lbl_wiz_status.text = "Captured %s — release to continue" % GamepadController.format_binding(binding)
 	_lbl_wiz_status.add_theme_color_override("font_color", Color(0.42, 1.0, 0.56))
-	get_viewport().set_input_as_handled()
 
 
-func _is_binding_still_held(b: Dictionary) -> bool:
-	if b.is_empty():
-		return false
-	var pads: PackedInt32Array = Input.get_connected_joypads()
-	if pads.is_empty():
-		return false
-	var dev: int = gm.gamepad.active_device if (gm.gamepad.active_device >= 0 and pads.has(gm.gamepad.active_device)) else pads[0]
-	var t: String = str(b.get("type", ""))
-	if t == "button":
-		var bidx: int = int(b.get("index", -1))
-		return bidx >= 0 and Input.is_joy_button_pressed(dev, bidx as JoyButton)
-	elif t == "axis" or t == "axis_full":
-		var ax_id: int = int(b.get("axis", -1))
-		if ax_id < 0:
-			return false
-		var rest: float = float(_rest_axes.get(ax_id, 0.0))
-		var curr: float = Input.get_joy_axis(dev, ax_id as JoyAxis)
-		return absf(curr - rest) > 0.35
-	return false
+func _check_release(dev: int, delta: float) -> void:
+	if _held_binding["type"] == "button":
+		if Input.is_joy_button_pressed(dev, int(_held_binding["index"]) as JoyButton):
+			return
+	else:
+		var axis: int = int(_held_binding["axis"])
+		var value: float = Input.get_joy_axis(dev, axis as JoyAxis)
+		if not _axis_released(value):
+			_release_time = 0.0
+			return
+	_release_time += delta
+	if _release_time < 0.12:
+		return
+	_assign_step(WIZARD_STEPS[_wiz_index], _held_binding)
+	_waiting_release = false
+	_held_binding = {}
+	_advance_wizard_step()
+
+
+func _axis_released(value: float) -> bool:
+	if _held_binding["type"] == "axis_full":
+		return absf(value - float(_held_binding["rest"])) <= 0.35
+	# Some triggers first report zero and reveal their true rest only on release.
+	if WIZARD_STEPS[_wiz_index]["key"] in ["r2", "l2"] and value * float(_held_binding["dir"]) < -0.8:
+		_held_binding = {"type": "axis_full", "axis": _held_binding["axis"], "rest": signf(value)}
+		return true
+	return absf(value) <= 0.35
+
+
+func _assign_step(step: Dictionary, binding: Dictionary) -> void:
+	_assign_binding(str(step["key"]), binding)
+	if step.has("opposite"):
+		var opposite := binding.duplicate()
+		opposite["dir"] = -float(binding["dir"])
+		_assign_binding(str(step["opposite"]), opposite)
+
+
+func _assign_binding(key: String, binding: Dictionary) -> void:
+	for other in _draft_map:
+		var bindings: Array = _draft_map[other]
+		for i in range(bindings.size() - 1, -1, -1):
+			if GamepadController.bindings_conflict(binding, bindings[i]):
+				bindings.remove_at(i)
+	_draft_map[key] = [binding]
 
 
 func start_calibration_wizard() -> void:
@@ -207,7 +306,6 @@ func start_calibration_wizard() -> void:
 	_is_calibrating = true
 	_wiz_index = 0
 	_draft_map = gm.gamepad.get_map_copy()
-	_rest_axes = gm.gamepad.sample_rest_axes()
 	_waiting_release = false
 	_held_binding = {}
 	_step_cooldown = 0.25
@@ -217,10 +315,12 @@ func start_calibration_wizard() -> void:
 
 
 func _show_wizard_step() -> void:
+	_pending_trigger = {}
 	var step: Dictionary = WIZARD_STEPS[_wiz_index]
 	_lbl_wiz_step.text = "PS3 CONTROLLER SETUP  —  STEP %d / %d" % [_wiz_index + 1, WIZARD_STEPS.size()]
-	_lbl_wiz_prompt.text = "Press  %s" % str(step["prompt"])
-	_lbl_wiz_desc.text = str(step["desc"])
+	_reset_axis_holds()
+	_lbl_wiz_prompt.text = "Press and hold\n%s" % str(step["prompt"])
+	_lbl_wiz_desc.text = "Your Layout • %s" % str(step["desc"])
 	_lbl_wiz_status.text = "Waiting for controller input..."
 	_lbl_wiz_status.add_theme_color_override("font_color", Color(0.86, 0.90, 0.94))
 
@@ -233,7 +333,7 @@ func _advance_wizard_step() -> void:
 		_wiz_card.visible = false
 		_card.visible = true
 		_refresh_info()
-		gm._show_toast("PS3 Buttons Saved! Gran Turismo 6 Controls Active")
+		gm._show_toast("PS3 buttons saved — " + gm.gamepad.get_layout_name())
 		if _first_btn:
 			_first_btn.grab_focus()
 		return
@@ -293,11 +393,11 @@ func _build_ui() -> void:
 		if gm and gm.updater:
 			gm.updater.trigger_menu_action()
 	)
-	var btn_map: Button = _add_btn(vb, "Map / Fix PS3 Controller Buttons (15s)", func():
+	var btn_map: Button = _add_btn(vb, "Map / Fix PS3 Controller Buttons (30s)", func():
 		start_calibration_wizard()
 	)
 	btn_map.add_theme_color_override("font_color", Color(1.0, 0.90, 0.45))
-	_btn_layout = _add_btn(vb, "GT6 Preset: Default (×/□ Gas/Brake)", func():
+	_btn_layout = _add_btn(vb, "Controller Layout", func():
 		gm.cycle_controller_layout()
 		_refresh_info()
 	)
@@ -325,12 +425,12 @@ func _build_ui() -> void:
 		gm.toggle_vibration()
 		_refresh_info()
 	)
-	_add_btn(vb, "Toggle Audio Mute (V / L3)", func():
+	_add_btn(vb, "Toggle Audio Mute (V)", func():
 		gm.audio_sys.toggle_mute()
 		_refresh_info()
 	)
 
-	# --- 15-Second PS3 Button Mapper Wizard Card ---
+	# --- PS3 Button Mapper Wizard Card ---
 	_wiz_card = PanelContainer.new()
 	_wiz_card.custom_minimum_size = Vector2(520, 290)
 	_wiz_card.visible = false
@@ -388,7 +488,7 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.4"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.5"
 	if _lbl_title:
 		_lbl_title.text = "RALLY OF LEBANON — ZANE (%s)" % ver
 	_lbl_info.text = "GFX: %s  •  Time: %s  •  Box: %s  •  Audio: %s" % [
@@ -409,6 +509,6 @@ func _refresh_info() -> void:
 		else:
 			_btn_update.remove_theme_color_override("font_color")
 	if _btn_layout and gm.gamepad:
-		_btn_layout.text = "GT6 Preset: %s" % gm.gamepad.get_layout_name()
+		_btn_layout.text = "Layout: %s" % gm.gamepad.get_layout_name()
 	if _btn_vib and gm.gamepad:
 		_btn_vib.text = "Controller Vibration: %s" % ("ON" if gm.gamepad.vibration_enabled else "OFF")

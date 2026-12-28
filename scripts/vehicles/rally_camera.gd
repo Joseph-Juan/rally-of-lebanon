@@ -18,6 +18,10 @@ var _smooth_look: Vector3 = Vector3.ZERO
 var _initialized: bool = false
 var _manual_override: bool = false
 var _shake: float = 0.0
+## Camera rotation input from the stick (x = +right, y = +up). Springs back to center.
+var orbit_input: Vector2 = Vector2.ZERO
+var _orbit_yaw: float = 0.0
+var _orbit_pitch: float = 0.0
 
 
 func _ready() -> void:
@@ -69,6 +73,7 @@ func _update_follow(delta: float) -> void:
 	if look_back != _was_look_back:
 		_initialized = false
 		_was_look_back = look_back
+	_update_orbit(delta)
 
 	var spd_t := clampf(target.speed_kmh / 180.0, 0.0, 1.0)
 	# Subtle gravel/shoulder rumble shake
@@ -102,6 +107,7 @@ func _update_follow(delta: float) -> void:
 		# Hood / Onboard view
 		global_position = target.global_transform * Vector3(0.0, 1.24, -0.58) + jitter * 0.35
 		var look_pt := target.global_transform * Vector3(0.0, 1.05, -18.0)
+		look_pt = _orbit_onboard_look(look_pt)
 		look_at(look_pt, Vector3.UP)
 		fov = lerpf(fov, 72.0 + spd_t * 10.0, clampf(delta * 5.0, 0.0, 1.0))
 		return
@@ -109,6 +115,7 @@ func _update_follow(delta: float) -> void:
 		# Bumper view
 		global_position = target.global_transform * Vector3(0.0, 0.56, -2.18) + jitter * 0.45
 		var look_pt := target.global_transform * Vector3(0.0, 0.52, -20.0)
+		look_pt = _orbit_onboard_look(look_pt)
 		look_at(look_pt, Vector3.UP)
 		fov = lerpf(fov, 78.0 + spd_t * 12.0, clampf(delta * 5.0, 0.0, 1.0))
 		return
@@ -128,7 +135,38 @@ func _update_follow(delta: float) -> void:
 		_smooth_pos = _smooth_pos.lerp(desired_pos, pos_alpha)
 		_smooth_look = _smooth_look.lerp(desired_look, look_alpha)
 
-	global_position = _smooth_pos + jitter
-	look_at(_smooth_look, Vector3.UP)
+	var final_pos := _smooth_pos
+	var final_look := _smooth_look
+	var orbit_amt := clampf(maxf(absf(_orbit_yaw) / 0.6, absf(_orbit_pitch) / 0.4), 0.0, 1.0)
+	if orbit_amt > 0.001:
+		var offset := _smooth_pos - car_pos
+		var flat_off := Vector3(offset.x, 0.0, offset.z).rotated(Vector3.UP, _orbit_yaw)
+		var h := clampf(offset.y + _orbit_pitch * 3.0, 0.4, 7.0)
+		final_pos = car_pos + flat_off + Vector3(0.0, h, 0.0)
+		final_look = _smooth_look.lerp(car_pos + Vector3(0.0, 1.0, 0.0), orbit_amt)
+
+	global_position = final_pos + jitter
+	look_at(final_look, Vector3.UP)
 	var target_fov := (64.0 if mode == 0 else 68.0) + spd_t * 11.0
 	fov = lerpf(fov, target_fov, clampf(delta * 4.5, 0.0, 1.0))
+
+
+## Turns the onboard "head" by the orbit yaw/pitch around the camera position.
+func _orbit_onboard_look(look_pt: Vector3) -> Vector3:
+	if absf(_orbit_yaw) < 0.001 and absf(_orbit_pitch) < 0.001:
+		return look_pt
+	var dir := look_pt - global_position
+	dir = dir.rotated(Vector3.UP, _orbit_yaw)
+	dir.y += _orbit_pitch * dir.length() * 0.5
+	return global_position + dir
+
+
+func _update_orbit(delta: float) -> void:
+	var tgt_yaw := 0.0
+	var tgt_pitch := 0.0
+	if not look_back:
+		tgt_yaw = -clampf(orbit_input.x, -1.0, 1.0) * PI
+		tgt_pitch = clampf(orbit_input.y, -1.0, 1.0)
+	var a := clampf(delta * 7.0, 0.0, 1.0)
+	_orbit_yaw = lerpf(_orbit_yaw, tgt_yaw, a)
+	_orbit_pitch = lerpf(_orbit_pitch, tgt_pitch, a)

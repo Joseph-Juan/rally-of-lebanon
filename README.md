@@ -8,7 +8,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start & 1-Click Cloud Updates (v0.4)
+## Quick Start & 1-Click Cloud Updates (v0.5)
 
 1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
 2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
@@ -18,34 +18,41 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Controls (Gran Turismo 6 Layout)
+## Controls
 
-| Action | Keyboard | **GT6 Default (active)** | GT6 Triggers (`×/□` Shift) | GT6 Bumpers (`L1/R1` Shift) |
-| :--- | :--- | :--- | :--- | :--- |
-| Steer | `A` / `D` or `Left` / `Right` | Left Stick / D-pad | Left Stick / D-pad | Left Stick / D-pad |
-| Accelerate | `W` / `Up` | **`×` (Cross)** / R-Stick Up | **`R2`** (analog) / R-Stick Up | **`R2`** (analog) / R-Stick Up |
-| Brake | `S` / `Down` *(auto-rev at 0)* | **`□` (Square)** / R-Stick Down | **`L2`** (analog) / R-Stick Down | **`L2`** (analog) / R-Stick Down |
-| Handbrake | `Space` | **`○` (Circle)** | **`○` (Circle)** | **`○` (Circle)** |
-| Reverse (hold) | `S` / `Down` | **`△` (Triangle)** | **`△` (Triangle)** | **`△` (Triangle)** |
-| Shift Up / Down | `E` / `Q` | **`R2` / `L2`** | **`×` / `□`** | **`R1` / `L1`** |
-| Rear View (Look Back) | `B` (hold) | **`L1`** (hold) | **`L1`** (hold) | **`R3`** (hold) |
-| High / Low Beams | `H` | **`R1`** | **`R1`** | **`L3`** |
-| Change Camera View | `C` | **Tap `Select`** | **Tap `Select`** | **Tap `Select`** |
-| Reset Car to Road | `R` | **Hold `Select` (0.5s)** | **Hold `Select` (0.5s)** | **Hold `Select` (0.5s)** |
-| Switch Mode (Rally ↔ Free Roam) | `M` | `Start` Menu | `Start` Menu | `Start` Menu |
-| Cycle Time of Day | `T` | `R3` | `R3` | `D-pad Up` |
-| Cycle Graphics Quality | `F1` | `Start` Menu | `Start` Menu | `Start` Menu |
-| Toggle Telemetry Overlay | `F3` | — | — | — |
-| Toggle Audio Mute | `V` | `L3` | `L3` | `D-pad Down` |
-| Pause / Settings Menu | `Esc` | **`Start`** *(or `○` to close)* | **`Start`** | **`Start`** |
+**Your Layout** is the default in v0.5. Move the right stick to steer and the left stick to look around. Release the left stick to center the camera. Use **Layout** in the pause menu to cycle through all four presets.
 
-> **Windows PS3 Controller / Wrong Buttons Fix (15 seconds):**
-> Windows assigns raw DirectInput button numbers differently across USB PS3 drivers and third-party DualShock 3 pads. If any button feels swapped, press **`Esc`** (or **`Start`**) → **`Map / Fix PS3 Controller Buttons (15s)`** and press each button when prompted. Your exact button map is saved permanently to `user://ps3_button_map.json`!
-> *(Tip: For analog `R2`/`L2` trigger pressure and DualShock 3 rumble on Windows 10/11, **[DsHidMini](https://github.com/nefarius/DsHidMini)** in XInput mode is optional and works out of the box too.)*
+### Set up your PS3 controller
+
+Setup opens automatically the first time the game detects a controller without a compatible saved map. If you used v0.4, map your controller once more. Press and hold each control until the prompt turns green, then release it. Move each stick fully in the direction shown. The game learns the opposite direction automatically.
+
+After the last step, choose **Resume Driving**. The game saves the map for all four layouts in `user://ps3_button_map.json`. To repeat setup, press **Esc** or **Start** and choose **Map / Fix PS3 Controller Buttons (30s)**. During setup, **Tab** skips a step, **Esc** cancels and **Backspace** restores automatic mapping. If a button still feels wrong, check **Pad** and **Last Input** in the pause menu.
+
+| Action | Keyboard | **Your Layout (default)** | GT6 Default | GT6 Triggers (`×/□` Shift) | GT6 Bumpers (`L1/R1` Shift) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Steer | `A` / `D` or `Left` / `Right` | **Right stick** / D-pad | Left Stick / D-pad | Left Stick / D-pad | Left Stick / D-pad |
+| Rotate camera | — | **Left stick** | — | — | — |
+| Accelerate | `W` / `Up` | **R2** | **`×` (Cross)** / R-Stick Up | **`R2`** (analog) / R-Stick Up | **`R2`** (analog) / R-Stick Up |
+| Brake | `S` / `Down` *(auto-rev at 0)* | **L2** | **`□` (Square)** / R-Stick Down | **`L2`** (analog) / R-Stick Down | **`L2`** (analog) / R-Stick Down |
+| Handbrake | `Space` | **□ Square** | **`○` (Circle)** | **`○` (Circle)** | **`○` (Circle)** |
+| Reverse (hold) | `S` / `Down` | △ Triangle | **`△` (Triangle)** | **`△` (Triangle)** | **`△` (Triangle)** |
+| Shift Up / Down | `E` / `Q` | R1 / L1 | **`R2` / `L2`** | **`×` / `□`** | **`R1` / `L1`** |
+| Rear View (Look Back) | `B` (hold) | Hold ○ Circle | **`L1`** (hold) | **`L1`** (hold) | **`R3`** (hold) |
+| High / Low Beams | `H` | R3 click | **`R1`** | **`R1`** | **`L3`** |
+| Change Camera View | `C` | × Cross or tap Select | **Tap `Select`** | **Tap `Select`** | **Tap `Select`** |
+| Reset Car to Road | `R` | Hold Select (0.5s) | **Hold `Select` (0.5s)** | **Hold `Select` (0.5s)** | **Hold `Select` (0.5s)** |
+| Switch Mode (Rally ↔ Free Roam) | `M` | Start menu | `Start` Menu | `Start` Menu | `Start` Menu |
+| Cycle Time of Day | `T` | D-pad Up | `R3` | `R3` | `D-pad Up` |
+| Cycle Graphics Quality | `F1` | Start menu | `Start` Menu | `Start` Menu | `Start` Menu |
+| Toggle Telemetry Overlay | `F3` | — | — | — | — |
+| Toggle Audio Mute | `V` | D-pad Down | `L3` | `L3` | `D-pad Down` |
+| Pause / Settings Menu | `Esc` | Start (○ to close) | **`Start`** *(or `○` to close)* | **`Start`** | **`Start`** |
+
+L3 (left stick click) has no driving action in Your Layout. Setup includes it for the GT6 presets.
 
 ---
 
-## What's Inside (v0.4)
+## What's Inside (v0.5)
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
 Generated automatically by `tools/fetch_zan_map.py` and `tools/build_zan_tile.py`:

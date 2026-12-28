@@ -5,9 +5,16 @@
 ## Current Status
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
-- **Last Updated:** `2026-12-28` (by ChatGPT)
-- **Playable release on main:** `v0.6`, build 7, merge commit `de5ea68`
-- **Active WIP:** None. Retained `wip/v0.6-zan-map` at `f5b5769` after merging.
+- **Last Updated:** `2026-12-29` (by ChatGPT)
+- **Playable release on main:** `v0.7`, build 8, merge commit `d25f24a`
+- **Active WIP:** None. Retained `wip/v0.7-handling` at `6baaadd` after merging.
+
+## Current priority — handling first
+- **Read [ROADMAP.md](ROADMAP.md) before planning work.** The player wants realistic controllable driving and a deliberate pace. Hold graphics and map expansion through the handling feedback cycle. Start with player feedback on the AWD Evo, then compare the FWD hatch and RWD coupe on the same bend. Use smaller agents for scoped tasks, one release owner and tests with measurements.
+- **Player workflow** — Install Cloud Update (v0.7), then Start → Test car → Restart SS1 or Switch to Free Roam. Resume keeps the current car. Default is the Evo. Three distinct physics setups share the existing Evo body, wheelbase and sound system. Old saves are untouched and new ghosts and times are per car. No controller mapping changes. Pause now stops the physics while allowing menu input and the updater.
+- **Physics** — Adopted the combined-slip and wheel torque approach from Godot Advanced Vehicle 4.x under MIT, see CREDITS.md. New wheel inertia, tire load sensitivity, contact point forces, torque routing, axle coupling, steering geometry, progressive pedals, engine drag and shift cuts. GUO HUA has digital triggers. Switchable traction control defaults on. Simplified service ABS stays on. No physical pad drive this session. Model parameters are estimates.
+- **Verified on Windows Godot 4.8** — Both AGENTS.md commands exited 0 with the simulation pass banner. New `tests/verify_handling.gd` and `tests/verify_stage_drive.gd` passed with `--fixed-fps 120`. SS1 completed without resets on all three cars with TC on, peak 53.5 km/h and maximum centerline distance 1.64 m. Checked pad menu navigation, viewport fit, stationary pause and isolated per-car save/ghost reload. The first RWD run without traction control spun under sustained power around point 217. Turning TC off still allows power oversteer. Full-pace driving and subjective feedback remain open.
+- **Next** — Work from latest main on 1B in the roadmap. Compare player reports against flat braking, coast, turn and power-exit tests. Keep threshold changes evidence-based and retain the same test route. The previous visual priorities below are deferred.
 
 ## v0.6 Zane village and approaches
 - **Live update check:** Simulated v0.5.1 saw build 7, downloaded the main archive and extracted 110 files to an isolated folder. Compared map binaries and textures by SHA-256 and checked scripts against the release. Fresh editor import and simulation from the download passed. The first request hit the old 90 s timeout. A retry with the game's User-Agent succeeded. v0.6 increases the timeout to 180 s for subsequent updates. Keep archive size in mind as assets grow.
@@ -32,6 +39,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2026-12-29 — ChatGPT:** Released v0.7 handling trial in `6baaadd`, merged as `d25f24a`. Added the development roadmap, per-wheel dynamics, three test car setups, a pause fix and driving regression tests.
 - **2026-12-28 — ChatGPT:** Released v0.6 build 7 in `f5b5769`, merged as `de5ea68`. Joined roads, enriched mapped buildings and woodland, added open textures and verified simulation and rendered views.
 - **2026-12-28 — ChatGPT:** Fixed PS3 setup in `3cf4e4a`, merged as `d46cc1a`. Confirmed the player's updated stick preference and merged `898e41a` as `a7509d3`. Both changes ship together in build 6.
 - **2026-12-28 — ChatGPT:** Completed the v0.5 checklist from `964c9b5` in `79c2985`. Merged release `5ff9647` after Godot verification, then repeated both checks on main.

@@ -8,11 +8,11 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start — How to Play
+## Quick Start & 1-Click Cloud Updates (v0.3)
 
-1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) for Windows, macOS, or Linux.
-2. Open Godot → **Import** → select `project.godot` inside this repository.
-3. Press **F5** (Play) to launch straight into **SS1 — Zane Village Sprint**.
+1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
+2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
+3. **Never download ZIPs again:** Whenever a new version is pushed, the game alerts you automatically on launch—just press **`Esc`** (or PS3 **`Start`**) → **`Install Cloud Update`**!
 
 > Uses the **`gl_compatibility`** renderer (OpenGL 3 / WebGL-compatible) so it runs smoothly on most laptops and integrated GPUs while keeping crisp PBR tarmac, shadows, fog, and Mediterranean lighting.
 

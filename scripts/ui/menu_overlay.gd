@@ -5,8 +5,10 @@ extends CanvasLayer
 
 var gm: GameManager
 var _panel: CenterContainer
+var _lbl_title: Label
 var _lbl_info: Label
 var _first_btn: Button
+var _btn_update: Button
 var _btn_layout: Button
 var _btn_vib: Button
 var _is_open: bool = false
@@ -19,6 +21,9 @@ func is_open() -> bool:
 func bind(p_gm: GameManager) -> void:
 	gm = p_gm
 	_build_ui()
+	if gm and gm.updater:
+		gm.updater.status_changed.connect(func(_txt: String, _avail: bool): _refresh_info())
+	_refresh_info()
 
 
 func toggle_pause() -> void:
@@ -39,7 +44,7 @@ func _build_ui() -> void:
 	add_child(_panel)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(460, 420)
+	card.custom_minimum_size = Vector2(460, 462)
 	card.add_theme_stylebox_override("panel", HUDController._make_panel_style(Color(0.06, 0.08, 0.12, 0.94), Color(0.84, 0.14, 0.16, 0.95)))
 	_panel.add_child(card)
 
@@ -47,12 +52,12 @@ func _build_ui() -> void:
 	vb.add_theme_constant_override("separation", 8)
 	card.add_child(vb)
 
-	var title := Label.new()
-	title.text = "RALLY OF LEBANON — ZANE"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
-	title.add_theme_color_override("font_color", Color.WHITE)
-	vb.add_child(title)
+	_lbl_title = Label.new()
+	_lbl_title.text = "RALLY OF LEBANON — ZANE"
+	_lbl_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_title.add_theme_font_size_override("font_size", 21)
+	_lbl_title.add_theme_color_override("font_color", Color.WHITE)
+	vb.add_child(_lbl_title)
 
 	_lbl_info = Label.new()
 	_lbl_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -61,6 +66,10 @@ func _build_ui() -> void:
 	vb.add_child(_lbl_info)
 
 	_first_btn = _add_btn(vb, "Resume Driving", func(): toggle_pause())
+	_btn_update = _add_btn(vb, "Check for Cloud Updates", func():
+		if gm and gm.updater:
+			gm.updater.trigger_menu_action()
+	)
 	_add_btn(vb, "Restart SS1 — Zane Village Sprint", func():
 		gm.start_rally_stage(true)
 		toggle_pause()
@@ -108,6 +117,9 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
+	var ver := gm.updater.local_version if gm.updater else "v0.3"
+	if _lbl_title:
+		_lbl_title.text = "RALLY OF LEBANON — ZANE (%s)" % ver
 	var pad_str := "No Pad"
 	if gm.gamepad and gm.gamepad.is_connected_pad():
 		pad_str = gm.gamepad.device_name if gm.gamepad.device_name != "" else "PS3 Pad"
@@ -118,6 +130,12 @@ func _refresh_info() -> void:
 		"MUTED" if gm.audio_sys.muted else "ON",
 		pad_str,
 	]
+	if _btn_update and gm.updater:
+		_btn_update.text = gm.updater.button_label
+		if gm.updater.update_available:
+			_btn_update.add_theme_color_override("font_color", Color(0.42, 1.0, 0.56))
+		else:
+			_btn_update.remove_theme_color_override("font_color")
 	if _btn_layout and gm.gamepad:
 		_btn_layout.text = "PS3 Layout: %s" % gm.gamepad.get_layout_name()
 	if _btn_vib and gm.gamepad:

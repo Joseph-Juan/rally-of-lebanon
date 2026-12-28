@@ -191,6 +191,42 @@ func _physics_process(_delta: float) -> bool:
 				_fail("Controller vibration toggle broken!")
 			print("[PS3 Gamepad] bindings=ok curve=(%.2f, %.2f, %.2f, %.2f) layouts='%s'/'%s' vib_toggle=ok" % [c_dead, c_mid, c_pos, c_neg, lay0, lay1])
 
+			# Check built-in CloudUpdater manifest & ZIP extraction
+			if _gm.updater == null or _gm.updater.local_build != 3 or _gm.updater.local_version != "v0.3":
+				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
+					_gm.updater.local_build if _gm.updater else -1,
+					_gm.updater.local_version if _gm.updater else "null"
+				])
+			var test_zip := "user://test_pkg.zip"
+			var test_unpack := ProjectSettings.globalize_path("user://test_unpack")
+			var zp := ZIPPacker.new()
+			if zp.open(test_zip) != OK:
+				_fail("ZIPPacker failed to open temp zip")
+			else:
+				zp.start_file("rally-of-lebanon-main/hello.txt")
+				zp.write_file("rally-ok".to_utf8_buffer())
+				zp.close_file()
+				zp.start_file("rally-of-lebanon-main/sub/nested.txt")
+				zp.write_file("lebanon-nested".to_utf8_buffer())
+				zp.close_file()
+				zp.start_file("rally-of-lebanon-main/.git/skip.txt")
+				zp.write_file("skip".to_utf8_buffer())
+				zp.close_file()
+				zp.close()
+				var ext_res := CloudUpdater.extract_zip_to_dir(ProjectSettings.globalize_path(test_zip), test_unpack)
+				var hello_txt := FileAccess.get_file_as_string(test_unpack + "/hello.txt")
+				var nested_txt := FileAccess.get_file_as_string(test_unpack + "/sub/nested.txt")
+				var skipped_exists := FileAccess.file_exists(test_unpack + "/.git/skip.txt")
+				if not bool(ext_res.get("ok", false)) or int(ext_res.get("files_written", 0)) != 2 or hello_txt != "rally-ok" or nested_txt != "lebanon-nested" or skipped_exists:
+					_fail("CloudUpdater.extract_zip_to_dir failed: res=%s hello='%s' nested='%s' skipped=%s" % [ext_res, hello_txt, nested_txt, skipped_exists])
+				print("[CloudUpdater] build=%d ver=%s zip_extract=ok (%d files)" % [_gm.updater.local_build, _gm.updater.local_version, int(ext_res.get("files_written", 0))])
+				# Clean up temp test files
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(test_zip))
+				DirAccess.remove_absolute(test_unpack + "/hello.txt")
+				DirAccess.remove_absolute(test_unpack + "/sub/nested.txt")
+				DirAccess.remove_absolute(test_unpack + "/sub")
+				DirAccess.remove_absolute(test_unpack)
+
 			# Stage 4: Check mode, time-of-day, quality & pacenotes
 			_gm.start_free_roam()
 			if _gm.mode != GameManager.Mode.FREE_ROAM:

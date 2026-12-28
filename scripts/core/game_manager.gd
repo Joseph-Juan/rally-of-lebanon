@@ -19,6 +19,7 @@ var vehicle: RallyVehicle
 var cam: RallyCamera
 var audio_sys: RallyAudio
 var gamepad: GamepadController
+var updater: CloudUpdater
 var pacenotes: PacenoteSystem
 var hud: HUDController
 var menu: MenuOverlay
@@ -75,6 +76,12 @@ func _ready() -> void:
 		else:
 			_show_toast("Controller Disconnected — Keyboard Active")
 	)
+
+	# 3c. Built-in 1-Click Cloud Updater (checks GitHub version.json automatically)
+	updater = CloudUpdater.new()
+	updater.name = "CloudUpdater"
+	add_child(updater)
+	updater.toast_requested.connect(_show_toast)
 
 	# 4. Multi-mode Camera
 	cam = RallyCamera.new()

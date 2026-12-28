@@ -8,7 +8,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start & 1-Click Cloud Updates (v0.7)
+## Quick Start & 1-Click Cloud Updates (v0.8)
 
 1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
 2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
@@ -20,17 +20,31 @@ Built as a modular **Lebanon Driving Platform**:
 
 ## Handling trial
 
-Open the pause menu with **Start** or **Esc**. Press **Test car** to cycle between the Evo VIII (AWD), Hatch 1.6 (FWD) and Coupe 2.4 (RWD). Choose **Restart SS1** or **Switch to Free Roam** to drive the selected car. **Resume Driving** keeps the current car. Changing cars starts at the stage start. Best times and ghosts are separate for each prototype. The previous release's save stays intact.
+Open the pause menu with **Start** or **Esc**. Press **Test car** to cycle between the Evo VIII (AWD), Hatch 1.6 (FWD) and Coupe 2.4 (RWD). Choose **Test Circuit**, **Restart SS1** or **Switch to Free Roam** to drive the selected car. **Resume Driving** keeps the current car. Best times and ghosts are separate for each prototype.
 
-All three use the same Evo body for now. The HUD shows which setup is active. Traction control defaults on for digital triggers and can be switched off in the menu. Simplified ABS remains active on the foot brake. The handbrake can lock the rear wheels. See the [development plan](ROADMAP.md) for the driving tests, measurements and goals.
+All three use the same Evo body for now. Traction control defaults on and can be switched off in the menu. Simplified ABS remains active on the foot brake. The handbrake can lock the rear wheels. See the [development plan](ROADMAP.md) for the driving tests, measurements and goals.
+
+## Cedar Field test circuit
+
+Drive across the start line for a timed lap of the 1.74 km loop. Follow the red route on the minimap. Missing checkpoints or leaving the pavement can invalidate a lap. Best laps are separate by drivetrain for this session. Hold Select or press R to return to the grid.
+
+- **Launch** — Hold L2 firmly at rest, add R2 to build revs, then release L2. The timer measures initial movement to 100 km/h. Traction control limits wheelspin.
+- **Cornering** — Take the first left to the circular pad. Follow a dashed ring and gradually increase throttle. Compare the front and rear slip angles in degrees. Tire marks show where the tires scrubbed the pavement.
+- **Pedals** — On the tested GUO HUA Windows controller, the pause menu displays raw L2 and R2 percentages. The circuit shows gas and brake commands for the selected layout.
+
+### Controller implementation
+
+SDL reports the tested GUO HUA triggers as buttons, but its 49-byte USB report also includes pressure bytes 18 and 19. For one matching controller, the game builds [a small reader](tools/GuoHuaTriggers.cs) locally with the Windows .NET Framework compiler. It reads the controller and passes only the trigger pair through a local pipe. It exits with the game. If unavailable, the game uses the standard bindings. See [SDL's PS3 report handling](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_ps3.c) and [Windows HID device access](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getrawinputdeviceinfow).
+
+Developers can rebuild `data/test_airfield.json` with `python tools/bake_airfield.py` and Shapely 2.1+. The surface and collision share the same triangles.
 
 ## Controls
 
-**Your Layout** is the default in v0.7. Move the left stick to steer and the right stick to look around. Release the right stick to center the camera. Use **Layout** in the pause menu to cycle through all four presets.
+**Your Layout** is the default. Move the left stick to steer and the right stick to look around. Release the right stick to center the camera. Use **Layout** in the pause menu to cycle through all four presets.
 
 ### Set up your PS3 controller
 
-If v0.5 setup is stuck on × or □, press **Esc** to leave setup and open the pause menu with **Esc** if needed. Choose **Install Cloud Update (v0.7)**. On Windows the launcher now supplies a dedicated profile for the 19-button GUO HUA PS3 GamePad. Setup checks for held buttons as well as quick taps. If setup already finished with skipped buttons, reopen it from the pause menu.
+If v0.5 setup is stuck on × or □, press **Esc** to leave setup and open the pause menu with **Esc** if needed. Choose **Install Cloud Update**. On Windows the launcher supplies a dedicated profile for the 19-button GUO HUA PS3 GamePad. Setup checks for held buttons as well as quick taps. If setup already finished with skipped buttons, reopen it from the pause menu.
 
 Setup opens automatically the first time the game detects a controller without a compatible saved map. If you used v0.4, map your controller once more. Press and hold each control until the prompt turns green, then release it. Move each stick fully in the direction shown. The game learns the opposite direction automatically.
 
@@ -60,7 +74,7 @@ L3 (left stick click) has no driving action in Your Layout. Setup includes it fo
 
 ---
 
-## What's Inside (v0.7)
+## What's Inside (v0.8)
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
 The game loads prebuilt local data. Scenery follows the available maps, with estimated details where coverage is incomplete.
@@ -141,6 +155,7 @@ godot4 --headless --audio-driver Dummy --path . --script res://tests/verify_simu
 # Flat handling checks and full SS1 drives with each car
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_handling.gd
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_stage_drive.gd
+godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_airfield.gd
 
 # Automated OpenGL3 screenshot capture (Linux + Xvfb)
 xvfb-run -a -s "-screen 0 1280x720x24" godot4 --rendering-driver opengl3 --audio-driver Dummy --path . --script res://tests/capture_screenshots.gd

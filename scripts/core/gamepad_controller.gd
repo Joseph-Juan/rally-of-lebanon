@@ -78,6 +78,7 @@ var has_custom_map: bool = false
 var using_gamepad: bool = false
 var menu_blocking_drive: bool = false
 var last_detected_label: String = "None"
+var pressure := TriggerPressure.new()
 
 # Per-frame polled edge/held actions
 var just_shift_up: bool = false
@@ -145,6 +146,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	pressure.stop()
 	stop_vibration()
 
 
@@ -155,6 +157,7 @@ func _reset_logical_state() -> void:
 
 
 func _on_joy_connection_changed(device: int, connected: bool) -> void:
+	pressure.stop()
 	if device == active_device or active_device < 0:
 		_initialized_full_axes.clear()
 	if connected:
@@ -484,6 +487,9 @@ func _read_logical_raw(key: String, dev: int) -> float:
 				best = 1.0
 		elif t == "axis":
 			var aidx: int = int(d.get("axis", -1))
+			if pressure.available() and aidx in [4, 5]:
+				best = maxf(best, pressure.pedals[aidx - 4])
+				continue
 			var dir_sign: float = float(d.get("dir", 1.0))
 			if aidx >= 0:
 				var av: float = Input.get_joy_axis(dev, aidx as JoyAxis)
@@ -492,6 +498,9 @@ func _read_logical_raw(key: String, dev: int) -> float:
 					best = mag
 		elif t == "axis_full":
 			var aidx2: int = int(d.get("axis", -1))
+			if pressure.available() and aidx2 in [4, 5]:
+				best = maxf(best, pressure.pedals[aidx2 - 4])
+				continue
 			var rest_val: float = float(d.get("rest", -1.0))
 			if aidx2 >= 0:
 				var av2: float = Input.get_joy_axis(dev, aidx2 as JoyAxis)
@@ -512,6 +521,7 @@ func poll_frame(delta: float, menu_open: bool, wizard_capturing: bool) -> void:
 			if not has_custom_map:
 				_apply_auto_profile_for_device(dev)
 
+	pressure.update(dev)
 	var any_override_active: bool = false
 	for k in LOGICAL_KEYS:
 		_prev_logical[k] = float(_curr_logical.get(k, 0.0))
@@ -685,10 +695,10 @@ func read_drive_inputs() -> Dictionary:
 			else:
 				p_th = maxf(get_logical_strength("r2"), get_logical_strength("rstick_up"))
 				p_br = maxf(get_logical_strength("l2"), get_logical_strength("rstick_down"))
-			if p_th > 0.08:
+			if p_th > (0.015 if pressure.available() else 0.08):
 				throttle = maxf(throttle, p_th)
 				pad_active = true
-			if p_br > 0.08:
+			if p_br > (0.015 if pressure.available() else 0.08):
 				brake = maxf(brake, p_br)
 				pad_active = true
 

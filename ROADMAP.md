@@ -6,7 +6,7 @@
 
 | Order | What we build | What lets us move on |
 | --- | --- | --- |
-| 1A · v0.7 handling trial | One chassis simulation, independent wheel speeds, suspension loads, shared grip for cornering and braking, axle torque, progressive pedals and three car setups | All three finish SS1 under scripted control. Braking, coast, cornering, power delivery and controller checks pass. The first player drive is still pending. |
+| 1A · v0.7 handling trial | One chassis simulation, independent wheel speeds, suspension loads, shared grip for cornering and braking, axle torque, progressive pedals and three car setups | All three finish SS1 under scripted control. Braking, coast, cornering, power delivery and controller checks pass. The player found v0.7 better and asked for more natural slides and launches. |
 | 1B · Tune the driver's inputs | Run the Evo through the same fast bend and tight village turn. Tune steering range, response time, return to center, throttle pickup and brake release one at a time. Compare the player's digital triggers with analog input. | The player can place the car on a line, make a small correction and release the brakes into a bend without fighting the controls. |
 | 1C · Tune grip and recovery | Check weight transfer while braking into a bend, lift-off rotation, off-camber crests, split tarmac/dirt, suspension bottoming, handbrake release and countersteering. Compare forces and wheel speeds with reference measurements when available. | Predictable breakaway, a useful recovery window and no abrupt grip spikes over a crest. Validate in both directions, with traction control on and off. |
 | 1D · Give each car a clear character | Refine torque curves, shift and clutch behaviour, wheel inertia, coast and power differential behaviour, and brake bias. Evaluate adjustable ABS separately. Recheck on a common chassis with only axle drive changed to isolate causes. | The player can tell which axle is driven through corner exit and can enjoy all three. Choose final real-world references and obtain dimensions and performance data before naming production cars. |
@@ -34,9 +34,13 @@ These are measurements from the game on a flat test surface, not real-world vehi
 | Lateral acceleration magnitude at that point | 0.94 g | 0.60 g |
 | Braking distance from 80 to 1 km/h | 19.9 m | 27.1 m |
 
-The earlier code used chassis speed for wheel rotation and allowed 18% extra combined grip. It also applied forces partway toward the body origin. The new tires share a force limit, react to engine and brake torque and apply forces at the contact patch. A simplified ABS function remains on service brakes. The rear handbrake bypasses it. Traction control reduces torque when the driven wheels spin. It defaults on because the GUO HUA controller's triggers are digital.
+The earlier code used chassis speed for wheel rotation and allowed 18% extra combined grip. It also applied forces partway toward the body origin. The new tires share a force limit, react to engine and brake torque and apply forces at the contact patch. A simplified ABS function remains on service brakes. The rear handbrake bypasses it. Traction control reduces torque when the driven wheels spin. It defaults on. The v0.7 SDL profile reported digital trigger states. The v0.8 hardware check found genuine pressure data on the same controller.
 
 The full-stage test drives conservatively with a peak around 53 km/h. It checks continuity and basic controllability. It cannot assess steering feel, driving at rally pace or fidelity to a real car. Next feedback should name the car and whether a problem starts on braking, turn-in, mid-corner, acceleration or recovery. A short ordinary description is enough.
+
+### v0.8 handling lab
+
+The player requested a repeatable test circuit. Cedar Field isolates cornering and launches from Zane's elevation changes. Try a brake launch, circles in both directions and a corner exit on the same line in all three cars. Compare with and without traction control. Keep Zane as the bumpy-road regression. Check the on-screen pedal percentages before tuning around the controller. Keep 1B and 1C open for driver feedback on the transition between grip and sliding.
 
 ## 2. Make the feedback match the car
 

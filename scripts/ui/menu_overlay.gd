@@ -182,6 +182,9 @@ func _process(delta: float) -> void:
 		var pad_name: String = gm.gamepad.device_name if (gm.gamepad.is_connected_pad() and gm.gamepad.device_name != "") else ("PS3 Pad" if gm.gamepad.is_connected_pad() else "No Pad Detected")
 		var mode_tag: String = "Custom Map" if gm.gamepad.has_custom_map else gm.gamepad.profile_name
 		var live_line: String = "Pad: %s [%s]  •  Last Input: %s" % [pad_name, mode_tag, gm.gamepad.last_detected_label]
+		if gm.gamepad.pressure.available():
+			var pedals := gm.gamepad.pressure.pedals * 100.0
+			live_line = "%s  •  Analog  L2 %d%%   R2 %d%%" % [pad_name, roundi(pedals.x), roundi(pedals.y)]
 		if live_line != _last_info_text:
 			_last_info_text = live_line
 			_lbl_pad_live.text = live_line
@@ -461,6 +464,11 @@ func _build_ui() -> void:
 		gm.start_free_roam(_pending_car)
 		toggle_pause()
 	)
+	var circuit_btn := _add_btn(vb, "Test Circuit  •  Cedar Field", func():
+		gm.start_airfield(_pending_car)
+		toggle_pause()
+	)
+	circuit_btn.add_theme_color_override("font_color", Color(0.40, 0.90, 0.87))
 	_add_btn(vb, "Cycle Time of Day (Morning / Sunset / Night)", func():
 		gm.cycle_time_of_day()
 		_refresh_info()
@@ -544,14 +552,15 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.7"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.8"
 	if _lbl_title:
-		_lbl_title.text = "RALLY OF LEBANON — ZANE (%s)" % ver
+		var location := "CEDAR FIELD" if gm.mode == GameManager.Mode.AIRFIELD else "ZANE"
+		_lbl_title.text = "RALLY OF LEBANON — %s (%s)" % [location, ver]
 	var car := CarSpec.create_for_index(_pending_car)
 	_btn_traction.text = "Traction Control  •  " + ("ON" if gm.vehicle.traction_control else "OFF")
 	_btn_car.text = "Test car: %s • %s  ›" % [car.short_name, car.drivetrain]
 	if _pending_car != gm.active_car_index:
-		_btn_car.text += "  (Restart / Free Roam)"
+		_btn_car.text += "  (Choose a mode below)"
 	_lbl_info.text = "GFX: %s  •  Time: %s  •  Box: %s  •  Audio: %s" % [
 		GameManager.QUALITY_NAMES[gm.quality_level],
 		SkyAndLighting.PRESET_NAMES[gm.sky.preset_index],

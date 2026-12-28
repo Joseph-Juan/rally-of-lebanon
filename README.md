@@ -8,7 +8,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start & 1-Click Cloud Updates (v0.5.1)
+## Quick Start & 1-Click Cloud Updates (v0.6)
 
 1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
 2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
@@ -20,11 +20,11 @@ Built as a modular **Lebanon Driving Platform**:
 
 ## Controls
 
-**Your Layout** is the default in v0.5.1. Move the left stick to steer and the right stick to look around. Release the right stick to center the camera. Use **Layout** in the pause menu to cycle through all four presets.
+**Your Layout** is the default in v0.6. Move the left stick to steer and the right stick to look around. Release the right stick to center the camera. Use **Layout** in the pause menu to cycle through all four presets.
 
 ### Set up your PS3 controller
 
-If v0.5 setup is stuck on × or □, press **Esc** to leave setup and open the pause menu with **Esc** if needed. Choose **Install Cloud Update (v0.5.1)**. On Windows the launcher now supplies a dedicated profile for the 19-button GUO HUA PS3 GamePad. Setup checks for held buttons as well as quick taps. If setup already finished with skipped buttons, reopen it from the pause menu.
+If v0.5 setup is stuck on × or □, press **Esc** to leave setup and open the pause menu with **Esc** if needed. Choose **Install Cloud Update (v0.6)**. On Windows the launcher now supplies a dedicated profile for the 19-button GUO HUA PS3 GamePad. Setup checks for held buttons as well as quick taps. If setup already finished with skipped buttons, reopen it from the pause menu.
 
 Setup opens automatically the first time the game detects a controller without a compatible saved map. If you used v0.4, map your controller once more. Press and hold each control until the prompt turns green, then release it. Move each stick fully in the direction shown. The game learns the opposite direction automatically.
 
@@ -54,19 +54,19 @@ L3 (left stick click) has no driving action in Your Layout. Setup includes it fo
 
 ---
 
-## What's Inside (v0.5.1)
+## What's Inside (v0.6)
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
-Generated automatically by `tools/fetch_zan_map.py` and `tools/build_zan_tile.py`:
+The game loads prebuilt local data. Scenery follows the available maps, with estimated details where coverage is incomplete.
 - **Elevation:** Real **AWS Terrarium DEM** (`zoom 13`), **`331 × 331`** heightmap (`369.6m – 727.0m` ASL, Zane village center at `583.0m` ASL).
-- **Roads:** `62` smoothed **OpenStreetMap** driveable roads with carved roadbeds and **exact triangle-plane clearance verification** (`max(terrain - asphalt) = -0.380m` across all 62 roads & 5 lateral offsets — zero ground poking through asphalt!). Includes tarmac ribbons, dusty tan shoulders, embankment skirts, and **`14` solid W-beam guardrail runs** with deflect `StaticBody3D` collision walls.
+- The **62 OpenStreetMap roads** share a continuous tarmac mesh at junctions. Visible pavement and tire collision use the same triangles. Gravel shoulders, bank skirts and 19 guardrail runs follow the joined surface.
 - **Stage SS1:** `2157m` along real OSM `way 103145387`, with `12` auto-generated co-driver pacenotes from real road curvature, start/finish gantries, sector splits, best-time persistence (`user://zan_ss1_best.json`), and ghost replay.
-- **Buildings & Landmarks:** `86` Lebanese limestone structures (`53` real OSM footprints + `33` village-center stone houses), plus Zane's hero square landmarks:
+- The **362 buildings** use 53 OpenStreetMap footprints and 309 satellite estimates from Microsoft. Facades, roof shapes and some heights are inferred. The square also includes these landmarks.
   - **Church of Saint John the Baptist** (limestone nave, belfry bell tower, brass bell, cross)
   - **Centuries-Old Oak Tree**
   - **Traditional 1860 Triple-Arch Stone House**
   - **Bilingual Village Sign** (`ZANE زان — 580m • BATROUN`)
-- **Foliage:** `920` GPU-instanced organic 3-lobe Mediterranean trees (`olive`, `oak`, `cypress`) + `600` shrubs scaled by graphics preset.
+- **Woodland** follows 10 m ESA WorldCover cells. The full tile contains 23,046 new pine and broadleaf trees alongside the existing groves, cypresses and shrubs. Species and individual positions are estimates. Graphics quality controls how many trees appear.
 
 ### Real 3D Mitsubishi Lancer Evolution (Group N4 Rally Spec)
 - **3D Model (`assets/cars/lancer_evo.glb`):** Real **Mitsubishi Lancer Evolution VI (Tommi Mäkinen Edition)** (`CC BY 4.0`, see [CREDITS.md](CREDITS.md)) with interior Recaro seats, hood vents, white rally wheels, red Brembo calipers, working headlights, and dynamic brake lights — rigged with live steering, spinning, and suspension travel! *(Procedural `Evo8MeshBuilder` remains as fallback.)*
@@ -84,7 +84,7 @@ rally-of-lebanon/
 ├── tools/
 │   ├── fetch_zan_map.py             # Reusable OSM + AWS Terrarium DEM downloader
 │   └── build_zan_tile.py            # Tile builder (heightmap, roads, pacenotes, buildings, foliage)
-├── data/tiles/zan_0_0/              # Pre-built real-world Zan tile (JSON + float32 heightmap.bin)
+├── data/tiles/zan_0_0/              # Zane JSON, elevation, road meshes, cover and woodland
 ├── scenes/
 │   ├── main.tscn
 │   └── ui/hud.tscn
@@ -102,7 +102,16 @@ rally-of-lebanon/
 
 ## Expanding to More of Lebanon (Batroun, Tannourine, Jbeil, Faraya…)
 
-The GIS pipeline is reusable for any bounding box in Lebanon:
+For developers rebuilding the current Zane tile, run the following after `tools/fetch_zan_map.py` and `tools/build_zan_tile.py`. These offline steps use NumPy, SciPy, Shapely 2.1+ and Pillow. Run them in order so roads, houses and woodland stay in sync.
+
+```bash
+python3 tools/bake_road_mesh.py
+python3 tools/enrich_zan_buildings.py
+python3 tools/fetch_zan_cover.py
+python3 tools/bake_woodland.py
+```
+
+The four additional scripts currently target Zane. To prepare the base data for another bounding box in Lebanon, use the original two tools.
 
 ```bash
 python3 tools/fetch_zan_map.py \
@@ -130,6 +139,7 @@ xvfb-run -a -s "-screen 0 1280x720x24" godot4 --rendering-driver opengl3 --audio
 ---
 
 ## Attribution & Data Sources
+- See [CREDITS.md](CREDITS.md) for the Microsoft building data, ESA WorldCover attribution, Poly Haven materials and licenses.
 - Map roads, land features & building footprints: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 - Elevation DEM: [AWS Open Data Terrain Tiles (Terrarium)](https://registry.opendata.aws/terrain-tiles/).
 - Engine: [Godot Engine 4.8](https://godotengine.org/) (MIT).

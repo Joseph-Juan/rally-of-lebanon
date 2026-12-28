@@ -3,7 +3,7 @@ extends Node
 
 ## Built-in 1-click Cloud Updater for Rally of Lebanon:
 ##   - Checks GitHub Contents API for the latest version.json (no stale CDN cache)
-##   - Downloads main.zip directly from codeload.github.com (~4 MB)
+##   - Downloads main.zip directly from codeload.github.com
 ##   - Extracts updated files cleanly over res:// using Godot 4.8's built-in ZIPReader
 ##   - Closes cleanly when run inside Godot Editor, or re-imports & auto-relaunches when run via Play_Rally_Of_Lebanon.bat
 
@@ -41,7 +41,7 @@ func _ready() -> void:
 	_zip_req = HTTPRequest.new()
 	_zip_req.name = "ZipDownloadRequest"
 	_zip_req.download_file = TEMP_ZIP_PATH
-	_zip_req.timeout = 90.0
+	_zip_req.timeout = 180.0
 	add_child(_zip_req)
 	_zip_req.request_completed.connect(_on_zip_response)
 

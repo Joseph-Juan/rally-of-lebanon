@@ -10,6 +10,12 @@
 ## Real-World Geographic Data
 - **Roads, Village Layout & Building Footprints:** © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
 - **Elevation DEM:** [AWS Open Data Terrain Tiles (Terrarium)](https://registry.opendata.aws/terrain-tiles/).
+- [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints), February 2026 Lebanon extract, quadkey 122112210. The Zane tile contains 309 filtered satellite estimates converted to local coordinates under [CDLA Permissive 2.0](data/tiles/zan_0_0/CDLA-Permissive-2.0.txt).
+- [ESA WorldCover 2021 v200](https://esa-worldcover.org/en/data-access), cropped and resampled for ground cover and forest placement under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
+
+## Landscape materials and visual references
+- [Poly Haven](https://polyhaven.com/license) provides the 1K diffuse maps in `assets/landscape/` under CC0. These include [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Gravelly Sand](https://polyhaven.com/a/gravelly_sand), [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) and the bark from [Pine Tree 01](https://polyhaven.com/a/pine_tree_01).
+- Visual references for Zane include [Les Plus Beaux Villages du Liban](https://www.pbvliban.org/village/zane/) and [the village square on Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Zan-square-church-tree.jpg). No reference photographs are bundled.
 
 ## Engine
 - **Godot Engine 4.8** (https://godotengine.org/) — MIT License.

@@ -1,103 +1,28 @@
 class_name ProceduralTextures
 extends RefCounted
 
-## Generates crisp tileable PBR textures (Albedo + Bump/Normal) at runtime
-## so the project stays lightweight, self-contained, and sharp on all PCs.
-
-static func create_tarmac_material(with_center_dash: bool = true) -> StandardMaterial3D:
-	var w := 256
-	var h := 256
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 48101
-
-	for y in range(h):
-		for x in range(w):
-			var u := float(x) / float(w)
-			# Subtle tire-track wear darker strips around u=0.28 and u=0.72
-			var track_l := exp(-pow((u - 0.28) / 0.11, 2.0))
-			var track_r := exp(-pow((u - 0.72) / 0.11, 2.0))
-			var wear := (track_l + track_r) * 0.055
-			# Slightly polished Lebanese limestone aggregate look
-			var n := rng.randf_range(-0.045, 0.045)
-			var base := 0.255 - wear + n
-			var r := clampf(base * 1.01, 0.08, 0.9)
-			var g := clampf(base * 1.00, 0.08, 0.9)
-			var b := clampf(base * 0.97, 0.08, 0.9)
-
-			# Slightly dusty outer asphalt edges
-			if u < 0.06 or u > 0.94:
-				var e := 1.0 - minf(u, 1.0 - u) / 0.06
-				r = lerpf(r, 0.50, e * 0.38)
-				g = lerpf(g, 0.45, e * 0.38)
-				b = lerpf(b, 0.37, e * 0.38)
-
-			# Weathered white edge lines
-			if (u >= 0.055 and u <= 0.075) or (u >= 0.925 and u <= 0.945):
-				if rng.randf() > 0.08:
-					r = lerpf(r, 0.88, 0.82)
-					g = lerpf(g, 0.86, 0.82)
-					b = lerpf(b, 0.80, 0.82)
-
-			# Optional worn yellow/white center dash on secondary rally road
-			if with_center_dash and absf(u - 0.5) < 0.011 and (y % 128) < 58:
-				if rng.randf() > 0.12:
-					r = lerpf(r, 0.90, 0.72)
-					g = lerpf(g, 0.82, 0.72)
-					b = lerpf(b, 0.52, 0.72)
-
-			img.set_pixel(x, y, Color(r, g, b, 1.0))
-
-	img.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(img)
+## The landscape uses CC0 ground scans. Small repeating details are generated locally.
+static func _ground(texture: Texture2D, tint: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = tex
-	mat.roughness = 0.72  # Slight sheen = iconic slippery Lebanese limestone tarmac!
-	mat.metallic = 0.04
+	mat.albedo_texture = texture
+	mat.albedo_color = tint
+	mat.roughness = 0.92
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return mat
 
 
+static func create_tarmac_material() -> StandardMaterial3D:
+	return _ground(load("res://assets/landscape/asphalt_02_diff_1k.jpg"), Color(0.69, 0.69, 0.68))
+
+
 static func create_shoulder_material() -> StandardMaterial3D:
-	var w := 128
-	var h := 128
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 48102
-	for y in range(h):
-		for x in range(w):
-			var n := rng.randf_range(-0.07, 0.07)
-			var pebble := 0.08 if rng.randf() > 0.94 else 0.0
-			var r := clampf(0.57 + n + pebble, 0.2, 0.95)
-			var g := clampf(0.50 + n + pebble * 0.9, 0.2, 0.95)
-			var b := clampf(0.39 + n + pebble * 0.8, 0.2, 0.95)
-			img.set_pixel(x, y, Color(r, g, b, 1.0))
-	img.generate_mipmaps()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = ImageTexture.create_from_image(img)
-	mat.roughness = 0.94
-	return mat
+	return _ground(load("res://assets/landscape/gravelly_sand_diff_1k.jpg"), Color(0.55, 0.61, 0.65))
 
 
 static func create_terrain_material() -> StandardMaterial3D:
-	var w := 256
-	var h := 256
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 48103
-	for y in range(h):
-		for x in range(w):
-			var sx := sin(x * 0.14) * cos(y * 0.11) * 0.06
-			var n := rng.randf_range(-0.055, 0.055)
-			var v := clampf(0.86 + sx + n, 0.62, 1.0)
-			img.set_pixel(x, y, Color(v, v * 0.99, v * 0.95, 1.0))
-	img.generate_mipmaps()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = ImageTexture.create_from_image(img)
+	var mat := _ground(load("res://assets/landscape/aerial_grass_rock_diff_1k.jpg"), Color.WHITE)
 	mat.vertex_color_use_as_albedo = true
-	mat.uv1_scale = Vector3(44.0, 44.0, 1.0)
-	mat.roughness = 0.96
-	mat.metallic = 0.0
+	mat.uv1_scale = Vector3(72.0, 72.0, 1.0)
 	return mat
 
 
@@ -144,6 +69,7 @@ static func create_limestone_wall_material(shade_idx: int = 0) -> StandardMateri
 	img.generate_mipmaps()
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = ImageTexture.create_from_image(img)
+	mat.albedo_color = Color(0.61, 0.60, 0.57)
 	mat.uv1_triplanar = true
 	mat.uv1_scale = Vector3(0.18, 0.18, 0.18)
 	mat.roughness = 0.88

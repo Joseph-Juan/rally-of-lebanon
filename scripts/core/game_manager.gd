@@ -7,7 +7,8 @@ extends Node3D
 ##   - RALLY MODE (SS1 — Zane Village Sprint: countdown, timer, splits, pacenotes, ghost, best time)
 ##   - FREE ROAM MODE (Forza-style open Zan roads, time-of-day, cameras, graphics quality)
 
-enum Mode { RALLY, FREE_ROAM }
+enum Mode { RALLY, FREE_ROAM, AIRFIELD }
+var airfield: TestAirfield
 const QUALITY_NAMES := ["LOW", "MEDIUM", "HIGH"]
 const BEST_TIME_PATH := "user://zan_ss1_physics2_car%d_best.json"
 var active_car_index: int = 0
@@ -179,6 +180,7 @@ func _car_label() -> String:
 
 
 func start_rally_stage(with_countdown: bool = true) -> void:
+	_leave_airfield()
 	ghost_mesh.visible = false
 	mode = Mode.RALLY
 	world.set_rally_props_visible(true)
@@ -208,7 +210,8 @@ func start_rally_stage(with_countdown: bool = true) -> void:
 
 
 func start_free_roam(car_index: int = active_car_index) -> void:
-	if car_index != active_car_index:
+	_leave_airfield()
+	if car_index != active_car_index or mode == Mode.AIRFIELD:
 		select_car(car_index)
 		var pose := world.get_ss1_start_pose()
 		vehicle.reset_to_pose(pose["pos"], pose["yaw"])
@@ -221,6 +224,40 @@ func start_free_roam(car_index: int = active_car_index) -> void:
 	stage_finished = false
 	countdown_timer = 0.0
 	_show_toast("Free Roam (M to switch) • " + _car_label())
+
+
+func start_airfield(car_index: int = active_car_index) -> void:
+	select_car(car_index)
+	if not airfield:
+		airfield = TestAirfield.new()
+		add_child(airfield)
+	world.visible = false
+	airfield.visible = true
+	mode = Mode.AIRFIELD
+	stage_running = false
+	stage_finished = false
+	ghost_mesh.visible = false
+	countdown_timer = 0.0
+	finish_banner_timer = 0.0
+	vehicle.frozen_for_countdown = false
+	airfield.reset_run(vehicle)
+	cam.snap_to_target()
+	_show_toast("Straight for a lap   •   First left for the skid pad")
+
+
+func _leave_airfield() -> void:
+	if airfield:
+		airfield.visible = false
+	world.visible = true
+
+
+func _physics_process(delta: float) -> void:
+	if mode == Mode.AIRFIELD and not get_tree().paused:
+		var p := vehicle.position - TestAirfield.ORIGIN
+		if absf(p.x) > 330.0 or absf(p.z) > 420.0 or p.y < -4.0:
+			reset_car_to_road()
+		else:
+			airfield.tick(vehicle, delta)
 
 
 func toggle_mode() -> void:
@@ -246,6 +283,11 @@ func cycle_quality() -> String:
 
 
 func reset_car_to_road() -> void:
+	if mode == Mode.AIRFIELD:
+		airfield.reset_run(vehicle)
+		cam.snap_to_target()
+		_show_toast("Back on the launch grid")
+		return
 	var nearest := world.get_nearest_ss1_pose(vehicle.global_position)
 	vehicle.reset_to_pose(nearest["pos"], nearest["yaw"])
 	cam.snap_to_target()

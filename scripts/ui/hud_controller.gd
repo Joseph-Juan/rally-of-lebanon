@@ -30,6 +30,9 @@ var _lbl_hint: Label
 var _rpm_bar: ColorRect
 var _boost_bar: ColorRect
 var _minimap: Control
+var _test_panel: PanelContainer
+var _test_readout: Label
+var _top_box: VBoxContainer
 
 
 func bind(p_gm: GameManager, p_veh: RallyVehicle, p_world: ZanWorldBuilder, p_notes: PacenoteSystem) -> void:
@@ -64,10 +67,23 @@ func _build_ui() -> void:
 	_minimap.custom_minimum_size = Vector2(180, 180)
 	(_minimap as MinimapCanvas).world = world
 	(_minimap as MinimapCanvas).vehicle = vehicle
+	(_minimap as MinimapCanvas).gm = gm
 	map_panel.add_child(_minimap)
+
+	_test_panel = PanelContainer.new()
+	_test_panel.position = Vector2(18, 224)
+	_test_panel.custom_minimum_size.x = 204
+	_test_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("101a25dc"), Color("38cbbd")))
+	_hud_root.add_child(_test_panel)
+	_test_readout = Label.new()
+	_test_readout.add_theme_font_size_override("font_size", 14)
+	_test_readout.add_theme_color_override("font_color", Color("dbfffa"))
+	_test_panel.add_child(_test_readout)
+	_test_panel.hide()
 
 	# --- Top-Center: Stage Header + Timer ---
 	var top_box := VBoxContainer.new()
+	_top_box = top_box
 	top_box.anchor_left = 0.5
 	top_box.anchor_right = 0.5
 	top_box.offset_left = -220
@@ -226,6 +242,7 @@ func _build_ui() -> void:
 func _process(_delta: float) -> void:
 	if gm == null or vehicle == null:
 		return
+	_top_box.visible = not gm.menu.is_open()
 
 	_lbl_speed.text = "%03d" % int(round(vehicle.speed_kmh))
 	_lbl_gear.text = "R" if vehicle.current_gear < 0 else ("N" if vehicle.current_gear == 0 else str(vehicle.current_gear))
@@ -242,7 +259,25 @@ func _process(_delta: float) -> void:
 	if vehicle.spec.max_boost_bar == 0.0:
 		_lbl_boost.text = "NATURALLY ASPIRATED    %s" % vehicle.primary_surface.to_upper()
 
-	if gm.mode == GameManager.Mode.RALLY:
+	_test_panel.visible = gm.mode == GameManager.Mode.AIRFIELD
+	if gm.mode == GameManager.Mode.AIRFIELD:
+		var site := gm.airfield
+		_lbl_timer.text = "CEDAR FIELD    %s" % (GameManager.format_time(site.lap) if site.running else "TEST CIRCUIT")
+		_lbl_progress.text = "1.74 KM   •   LAST %s   •   BEST %s" % [
+			GameManager.format_time(site.last) if site.last else "—",
+			GameManager.format_time(site.best) if site.best else "—"]
+		var status := "TC ON" if vehicle.traction_control else "TC OFF"
+		if vehicle.torque_cut > 0.08:
+			status = "TC ACTIVE"
+		var pressure := gm.gamepad.pressure.available()
+		var pedals := gm.gamepad.read_drive_inputs()
+		if vehicle.use_external_input:
+			pedals = {"throttle": vehicle.ext_throttle, "brake": vehicle.ext_brake}
+		_test_readout.text = "0–100    %s    %s\n%s\nGAS   %3d%%     BRAKE   %3d%%\n%s" % [
+			"%.2fs" % site.sprint if site.sprint > 0 else "—", status,
+			"ANALOG   L2 / R2" if pressure and gm.gamepad.layout != GamepadController.Layout.GT6_DEFAULT else "PEDAL INPUT",
+			roundi(pedals.throttle * 100), roundi(pedals.brake * 100), vehicle.grip_status()]
+	elif gm.mode == GameManager.Mode.RALLY:
 		_lbl_timer.text = "SS1  %s" % GameManager.format_time(gm.stage_time)
 		var pct := clampf(gm.current_dist_m / maxf(1.0, world.ss1_length_m) * 100.0, 0.0, 100.0)
 		var best_str := GameManager.format_time(gm.best_time) if gm.best_time > 0.0 else "--:--.--"
@@ -283,7 +318,7 @@ func _process(_delta: float) -> void:
 			"TELEMETRY (F3)\n"
 			+ "FPS: %d  |  GFX: %s\n" % [Engine.get_frames_per_second(), GameManager.QUALITY_NAMES[gm.quality_level]]
 			+ "Pos: (%.1f, %.1f, %.1f)\n" % [vehicle.global_position.x, vehicle.global_position.y, vehicle.global_position.z]
-			+ "Elev: %.1f m ASL\n" % asl2
+			+ ("Cedar Field\n" if gm.mode == GameManager.Mode.AIRFIELD else "Elev: %.1f m ASL\n" % asl2)
 			+ "Grounded: %d/4  Surf: %s\n" % [vehicle.wheels_grounded, vehicle.primary_surface]
 			+ "Slip: %.2f  LatG: %.2f  LonG: %.2f\n" % [vehicle.avg_slip_ratio, vehicle.lateral_g, vehicle.longitudinal_g]
 			+ "Time: %s" % SkyAndLighting.PRESET_NAMES[gm.sky.preset_index]
@@ -302,6 +337,8 @@ func _process(_delta: float) -> void:
 	else:
 		_lbl_hint.text = "WASD Drive  •  Space E-Brake  •  C Cam  •  B Look Back  •  H Lights  •  T Time  •  V Mute  •  M Mode  •  R Reset  •  Esc Menu"
 
+	if gm.mode == GameManager.Mode.AIRFIELD:
+		_lbl_hint.text = "Hold brake + gas, release brake to launch   •   Left to skid pad   •   Hold Select / R to reset   •   Start / Esc for car and traction control"
 	_minimap.queue_redraw()
 
 
@@ -327,6 +364,7 @@ static func _make_panel_style(bg: Color, border: Color) -> StyleBoxFlat:
 class MinimapCanvas extends Control:
 	var world: ZanWorldBuilder
 	var vehicle: RallyVehicle
+	var gm: GameManager
 
 	func _draw() -> void:
 		if world == null or vehicle == null:
@@ -338,6 +376,22 @@ class MinimapCanvas extends Control:
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.08, 0.11, 0.14, 0.55))
 
 		var car_pos := Vector2(vehicle.global_position.x, vehicle.global_position.z)
+		if gm.mode == GameManager.Mode.AIRFIELD:
+			var zoom := minf(sz.x / 690.0, sz.y / 760.0)
+			var transform2 := Transform2D(Vector2.RIGHT * zoom, Vector2.DOWN * zoom, center)
+			var track := transform2 * gm.airfield.route
+			var pad := transform2 * TestAirfield.PAD
+			draw_polyline(transform2 * gm.airfield.access, Color("57c6bc"), 2.5, true)
+			draw_circle(pad, 90 * zoom, Color("255b63"))
+			for radius in [30, 60, 82]:
+				draw_arc(pad, radius * zoom, 0, TAU, 60, Color("73dbcf"), 1.3, true)
+			draw_polyline(track, Color("f25042"), 3.5, true)
+			draw_line(track[0] - Vector2(6,0), track[0] + Vector2(6,0), Color.WHITE, 2.5)
+			var pt := transform2 * (car_pos - Vector2(TestAirfield.ORIGIN.x, TestAirfield.ORIGIN.z))
+			var heading := Vector2(-vehicle.basis.z.x, -vehicle.basis.z.z).normalized()
+			draw_circle(pt, 4, Color.WHITE)
+			draw_line(pt, pt + heading * 10, Color.WHITE, 2.5, true)
+			return
 		# All secondary/village OSM roads
 		for r in world.all_roads_xz:
 			var pts: Array = r["pts"]

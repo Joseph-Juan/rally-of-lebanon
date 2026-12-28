@@ -18,6 +18,11 @@ var frozen_for_countdown: bool = false
 var auto_transmission: bool = true
 var traction_control := true
 var torque_cut := 0.0
+var launch_held := false
+var scrub_speed := 0.0
+var wheelspin_speed := 0.0
+var centre_transfer_nm := 0.0
+var _keyboard_brake_time := 0.0
 var gamepad: GamepadController
 
 # Telemetry state
@@ -86,6 +91,22 @@ func _ready() -> void:
 	visual_refs = LancerEvoVisual.build(self)
 
 	# Subtle tire/dust particle emitters at each wheel
+	var haze := GradientTexture2D.new()
+	haze.fill = GradientTexture2D.FILL_RADIAL
+	haze.fill_from = Vector2(0.5, 0.5)
+	haze.fill_to = Vector2(1.0, 0.5)
+	haze.gradient = Gradient.new()
+	haze.gradient.colors = PackedColorArray([Color(1, 1, 1, 0.30), Color(1, 1, 1, 0)])
+	var mist := StandardMaterial3D.new()
+	mist.albedo_texture = haze
+	mist.vertex_color_use_as_albedo = true
+	mist.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mist.billboard_keep_scale = true
+	mist.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mist.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var puff := QuadMesh.new()
+	puff.size = Vector2(1.9, 1.9)
+	puff.material = mist
 	for i in range(4):
 		var p := CPUParticles3D.new()
 		p.emitting = false
@@ -99,15 +120,8 @@ func _ready() -> void:
 		p.gravity = Vector3(0, -3.5, 0)
 		p.scale_amount_min = 0.16
 		p.scale_amount_max = 0.48
-		var mesh := SphereMesh.new()
-		mesh.radius = 0.25
-		mesh.height = 0.5
-		var pmat := StandardMaterial3D.new()
-		pmat.albedo_color = Color(0.84, 0.78, 0.68, 0.45)
-		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mesh.material = pmat
-		p.mesh = mesh
+		p.mesh = puff
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(p)
 		wheel_dust.append(p)
 
@@ -137,6 +151,11 @@ func _reset_wheels() -> void:
 		wheel_spin_angle[i] = 0.0
 	_hill_hold = true
 	torque_cut = 0.0
+	launch_held = false
+	scrub_speed = 0.0
+	wheelspin_speed = 0.0
+	centre_transfer_nm = 0.0
+	_keyboard_brake_time = 0.0
 	_shift_cut = 0.0
 	_shift_cooldown = 0.0
 	backfire_timer = 0.0
@@ -272,10 +291,10 @@ func _read_inputs(delta: float) -> void:
 		steer_angle_rad = move_toward(steer_angle_rad, 0.0, delta * 4.0)
 		return
 
-	# Progressive pedal application also gives binary GUO HUA triggers a usable
-	# pressure ramp. Release the brake quickly for trail braking.
-	throttle_in = move_toward(throttle_in, raw_th, delta * (4.5 if raw_th > throttle_in else 9.0))
-	brake_in = move_toward(brake_in, raw_br, delta * (6.5 if raw_br > brake_in else 10.0))
+	# Light filtering for real pressure, a slower ramp for buttons.
+	var analog := gamepad != null and gamepad.pressure.available() and gamepad.using_gamepad and not use_external_input
+	throttle_in = move_toward(throttle_in, raw_th, delta * (18.0 if analog else (4.5 if raw_th > throttle_in else 9.0)))
+	brake_in = move_toward(brake_in, raw_br, delta * (20.0 if analog else (6.5 if raw_br > brake_in else 10.0)))
 	handbrake_on = raw_hb
 	reverse_in = raw_rev
 
@@ -313,6 +332,14 @@ func _update_drivetrain(delta: float) -> void:
 	if _manual_override_timer > 0.0:
 		_manual_override_timer = maxf(0.0, _manual_override_timer - delta)
 
+	# At rest the automatic clutch opens against a firm brake. The driver
+	# can build revs and boost, then engage first by releasing the brake.
+	launch_held = not frozen_for_countdown and not reverse_in and speed_mps < 0.65 and throttle_in > 0.08 and brake_in >= (0.30 if launch_held else 0.65)
+	if launch_held:
+		is_reversing = false
+		current_gear = 1
+		_shift_cut = 0.0
+		_keyboard_brake_time = 0.0
 	# GT6 dedicated Reverse (△) vs Keyboard brake-to-reverse
 	if not frozen_for_countdown:
 		if reverse_in:
@@ -329,7 +356,11 @@ func _update_drivetrain(delta: float) -> void:
 				current_gear = maxi(1, current_gear)
 		elif auto_transmission:
 			# Ignore brake pressure remaining from a countdown or menu transition.
-			if Input.is_action_pressed("brake") and brake_in > 0.45 and throttle_in < 0.1 and forward_speed < 1.2:
+			if Input.is_action_pressed("brake") and brake_in > 0.45 and throttle_in < 0.08 and forward_speed < 0.3:
+				_keyboard_brake_time += delta
+			else:
+				_keyboard_brake_time = 0.0
+			if _keyboard_brake_time > 0.65:
 				is_reversing = true
 				current_gear = -1
 			elif throttle_in > 0.25 and is_reversing and forward_speed > -1.0:
@@ -342,7 +373,9 @@ func _update_drivetrain(delta: float) -> void:
 	var rev_th: float = 1.0 if (is_reversing and reverse_in) else throttle_in
 	var free_rev_target := lerpf(spec.idle_rpm, spec.redline_rpm * 0.96, rev_th)
 
-	if frozen_for_countdown or current_gear == 0:
+	if launch_held:
+		engine_rpm = move_toward(engine_rpm, lerpf(spec.idle_rpm, spec.redline_rpm * 0.65, rev_th), delta * 10500.0)
+	elif frozen_for_countdown or current_gear == 0:
 		engine_rpm = move_toward(engine_rpm, free_rev_target, delta * 9500.0)
 	else:
 		var slip_blend := clampf(1.0 - absf(forward_speed) / 8.0, 0.0, 1.0)
@@ -391,7 +424,7 @@ func _drive_torque(delta: float) -> float:
 	torque_cut = move_toward(torque_cut, reduction, delta * (10.0 if reduction > torque_cut else 2.0))
 	if not traction_control:
 		torque_cut = 0.0
-	if frozen_for_countdown or current_gear == 0 or _shift_cut > 0.0:
+	if launch_held or frozen_for_countdown or current_gear == 0 or _shift_cut > 0.0:
 		return 0.0
 	var ratio := spec.reverse_ratio if is_reversing else spec.gear_ratios[current_gear - 1]
 	var pedal := (1.0 if reverse_in else brake_in) if is_reversing else throttle_in
@@ -487,19 +520,28 @@ func _apply_suspension_and_tires(delta: float) -> void:
 	# each driven axle. Use both speeds from the start of this physics tick.
 	var torque := _drive_torque(delta)
 	var drive: Array[float] = []
+	# Couple the two axle shafts on AWD. Transfer torque away from the faster
+	# axle without adding any net drive. Release the centre on handbrake use.
+	centre_transfer_nm = 0.0
+	if spec.drivetrain == "AWD" and not handbrake_on and brake_in < 0.1:
+		var delta_omega := (tires[0].omega + tires[1].omega - tires[2].omega - tires[3].omega) * 0.5
+		centre_transfer_nm = clampf(delta_omega * 50.0, -650.0, 650.0)
 	for axle in 2:
 		var share := spec.front_share() if axle == 0 else 1.0 - spec.front_share()
 		var difference := tires[axle * 2].omega - tires[axle * 2 + 1].omega
 		var lock := clampf(difference * spec.diff_coupling, -240.0, 240.0) if share > 0.0 else 0.0
-		drive.append(torque * share * 0.5 - lock)
-		drive.append(torque * share * 0.5 + lock)
+		var half := (torque * share + (-centre_transfer_nm if axle == 0 else centre_transfer_nm)) * 0.5
+		drive.append(half - lock)
+		drive.append(half + lock)
 
 	# Hold only at spawn/countdown or following a deliberate stop.
 	if throttle_in > 0.01 or is_reversing:
 		_hill_hold = false
 	elif brake_in > 0.2 and speed_mps < 0.25:
 		_hill_hold = true
-	var holding := frozen_for_countdown or (_hill_hold and speed_mps < 0.75)
+	var holding := launch_held or frozen_for_countdown or (_hill_hold and speed_mps < 0.75)
+	scrub_speed = 0.0
+	wheelspin_speed = 0.0
 	var com_offset := global_transform.basis * center_of_mass
 	for i in 4:
 		var tire := tires[i]
@@ -541,12 +583,30 @@ func _apply_suspension_and_tires(delta: float) -> void:
 			tire.omega = 0.0
 		apply_force(normal * load_n + forward * tire.force.x + right * tire.force.y, offset)
 		wheel_spin_angle[i] -= tire.omega * delta
+		var spin := tire.omega * spec.wheel_radius - local.x
+		var scrub := Vector2(spin, local.y).length()
+		tire.scrub = scrub
+		if load_n > 120.0 and not holding:
+			scrub_speed = maxf(scrub_speed, scrub)
+			if drive[i] > 0.0:
+				wheelspin_speed = maxf(wheelspin_speed, spin)
 		var slip := clampf(Vector2(tire.slip_ratio, tire.slip_angle / 0.45).length(), 0.0, 1.5)
 		slip_accum += slip
 		wheel_dust[i].global_position = contact + normal * 0.12
-		wheel_dust[i].emitting = absf(local.x) > 3.5 and (surf != "tarmac" or slip > 0.72)
+		wheel_dust[i].color = Color("d4dadf") if surf == "tarmac" else Color("c4a576")
+		wheel_dust[i].emitting = not holding and load_n > 120.0 and (scrub > 4.0 or (surf != "tarmac" and absf(local.x) > 3.5))
 
 	avg_slip_ratio = slip_accum * 0.25
+
+
+func grip_status() -> String:
+	if launch_held:
+		return "LAUNCH   •   Release brake"
+	if wheelspin_speed > 2.0:
+		return "WHEELSPIN   +%.0f km/h" % (wheelspin_speed * 3.6)
+	var front := (absf(tires[0].slip_angle) + absf(tires[1].slip_angle)) * 0.5
+	var rear := (absf(tires[2].slip_angle) + absf(tires[3].slip_angle)) * 0.5
+	return "SLIP     F %.1f°     R %.1f°" % [rad_to_deg(front), rad_to_deg(rear)]
 
 
 func _apply_aero(_delta: float) -> void:

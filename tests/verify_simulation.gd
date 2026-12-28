@@ -304,7 +304,7 @@ func _physics_process(_delta: float) -> bool:
 			_gm.gamepad.poll_frame(0.016, false, false)
 
 			# Check built-in CloudUpdater manifest & ZIP extraction
-			if _gm.updater == null or _gm.updater.local_build != 8 or _gm.updater.local_version != "v0.7":
+			if _gm.updater == null or _gm.updater.local_build != 9 or _gm.updater.local_version != "v0.8":
 				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
 					_gm.updater.local_build if _gm.updater else -1,
 					_gm.updater.local_version if _gm.updater else "null"
@@ -396,6 +396,17 @@ func _check_car_menu() -> void:
 	if car.traction_control:
 		_fail("Traction control did not switch off")
 	menu._btn_traction.pressed.emit()
+	menu.toggle_pause()
+	menu._btn_car.grab_focus()
+	for i in 3:
+		menu.handle_pad_nav(false, true, false)
+	menu.handle_pad_nav(false, false, true)
+	if _gm.mode != GameManager.Mode.AIRFIELD or _gm.world.visible or car.position.x < 3900.0:
+		_fail("Airfield entry failed")
+	_gm.reset_car_to_road()
+	_gm.start_free_roam()
+	if _gm.airfield.visible or not _gm.world.visible or car.position.x > 1100.0:
+		_fail("Free Roam did not restore Zane")
 	_gm.select_car(0)
 	_gm.start_rally_stage(false)
 	print("[Cars] Resume, pad selection, SS1/Free Roam and traction toggle checked")

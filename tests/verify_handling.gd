@@ -94,7 +94,13 @@ func _straight() -> void:
 			var front := car.tires[0].drive_nm + car.tires[1].drive_nm
 			var rear := car.tires[2].drive_nm + car.tires[3].drive_nm
 			var expected: float = {"FWD": 1.0, "RWD": 0.0, "AWD": 0.48}[car.spec.drivetrain]
-			_check(front + rear > 10.0 and absf(front / (front + rear) - expected) < 0.001, "wrong axle received torque")
+			# The nominal split is upstream of the centre differential.
+			var transfer := car.centre_transfer_nm
+			_check(front + rear > 10.0 and absf((front + transfer) / (front + rear) - expected) < 0.001, "wrong axle received torque")
+			if car.spec.drivetrain == "AWD":
+				_check(front > 0 and rear > 0 and absf(transfer) <= 650, "invalid centre coupling")
+			else:
+				_check(transfer == 0.0, "centre coupling on two-wheel drive")
 	var launch := car.speed_kmh
 	_check(absf(car.position.x) < 0.15 and launch > 45.0, "straight-line stability or launch")
 	await _reset()
@@ -158,12 +164,17 @@ func _power() -> void:
 		_check_budget()
 	var front := (absf(car.tires[0].slip_ratio) + absf(car.tires[1].slip_ratio)) * 0.5
 	var rear := (absf(car.tires[2].slip_ratio) + absf(car.tires[3].slip_ratio)) * 0.5
+	var front_angle := (absf(car.tires[0].slip_angle) + absf(car.tires[1].slip_angle)) * 0.5
+	var rear_angle := (absf(car.tires[2].slip_angle) + absf(car.tires[3].slip_angle)) * 0.5
+	print("Lateral slip front/rear: %.1f / %.1f deg" % [rad_to_deg(front_angle), rad_to_deg(rear_angle)])
 	print("[%s TC=%s] power exit front/rear slip %.3f/%.3f, yaw rate %.2f" % [car.spec.drivetrain, car.traction_control, front, rear, car.angular_velocity.y])
 	_check(car.basis.y.y > 0.95 and car.angular_velocity.y > 0.0, "lost control in power turn")
 	if car.spec.drivetrain == "FWD":
 		_check(front > rear + 0.01, "missing front slip under power")
+		_check(front_angle > rear_angle, "expected power understeer")
 	if car.spec.drivetrain == "RWD":
 		_check(rear > front + 0.01, "missing rear slip under power")
+		_check(rear_angle > front_angle, "expected power oversteer")
 
 
 func _loose() -> void:

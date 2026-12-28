@@ -65,7 +65,7 @@ func _process(delta: float) -> void:
 	var rpm := vehicle.engine_rpm
 	var throttle := vehicle.throttle_in
 	var boost_bar := vehicle.boost_bar
-	var slip := vehicle.avg_slip_ratio
+	var scrub := smoothstep(1.6, 8.5, vehicle.scrub_speed)
 	var is_dirt := (vehicle.primary_surface != "tarmac")
 	var spd_01 := clampf(vehicle.speed_kmh / 140.0, 0.0, 1.0)
 	var rpm_01 := clampf((rpm - 1000.0) / 6500.0, 0.0, 1.0)
@@ -134,11 +134,11 @@ func _process(delta: float) -> void:
 			sig += _tire_lp2 * flutter * bov_env_base * 0.095
 
 		# Soft band-passed tire scrub noise (only during genuine hard slip, NO sine whine!)
-		if not is_dirt and slip > 0.55 and spd_01 > 0.12:
+		if not is_dirt and scrub > 0.0:
 			_tire_lp1 += (white - _tire_lp1) * 0.11
 			_tire_lp2 += (_tire_lp1 - _tire_lp2) * 0.11
 			var bp_tire := _tire_lp1 - _tire_lp2
-			var sq := clampf((slip - 0.55) * 1.1, 0.0, 1.0) * spd_01
+			var sq := scrub * 0.7
 			sig += bp_tire * sq * 0.12
 
 		# Soft gravel/shoulder rumble (< 260 Hz)

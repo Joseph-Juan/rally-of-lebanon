@@ -287,7 +287,7 @@ func _process(_delta: float) -> void:
 	# Dynamic keyboard / PS3 button prompt bar
 	if gm.gamepad and (gm.gamepad.using_gamepad or gm.gamepad.is_connected_pad()):
 		if gm.gamepad.layout == GamepadController.Layout.YOUR_LAYOUT:
-			_lbl_hint.text = "R-Stick Steer • L-Stick Camera • R2 Gas • L2 Brake • □ Handbrake • △ Reverse • ○ Look Back • × View • Hold Select Reset • Start Menu"
+			_lbl_hint.text = "L-Stick Steer • R-Stick Camera • R2 Gas • L2 Brake • □ Handbrake • △ Reverse • ○ Look Back • × View • Hold Select Reset • Start Menu"
 		elif gm.gamepad.layout == GamepadController.Layout.GT6_DEFAULT:
 			_lbl_hint.text = "GT6: L-Stick/D-Pad Steer • × Gas • □ Brake • ○ E-Brake • △ Rev • L2/R2 Shift • L1 Look Back • R1 Lights • Select View (Hold Reset)"
 		elif gm.gamepad.layout == GamepadController.Layout.GT6_TRIGGERS:

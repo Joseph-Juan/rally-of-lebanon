@@ -20,7 +20,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ## Controls
 
-**Your Layout** is the default in v0.5. Move the right stick to steer and the left stick to look around. Release the left stick to center the camera. Use **Layout** in the pause menu to cycle through all four presets.
+**Your Layout** is the default in v0.5.1. Move the left stick to steer and the right stick to look around. Release the right stick to center the camera. Use **Layout** in the pause menu to cycle through all four presets.
 
 ### Set up your PS3 controller
 
@@ -32,8 +32,8 @@ After the last step, choose **Resume Driving**. The game saves the map for all f
 
 | Action | Keyboard | **Your Layout (default)** | GT6 Default | GT6 Triggers (`×/□` Shift) | GT6 Bumpers (`L1/R1` Shift) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Steer | `A` / `D` or `Left` / `Right` | **Right stick** / D-pad | Left Stick / D-pad | Left Stick / D-pad | Left Stick / D-pad |
-| Rotate camera | — | **Left stick** | — | — | — |
+| Steer | `A` / `D` or `Left` / `Right` | **Left stick** / D-pad | Left Stick / D-pad | Left Stick / D-pad | Left Stick / D-pad |
+| Rotate camera | — | **Right stick** | — | — | — |
 | Accelerate | `W` / `Up` | **R2** | **`×` (Cross)** / R-Stick Up | **`R2`** (analog) / R-Stick Up | **`R2`** (analog) / R-Stick Up |
 | Brake | `S` / `Down` *(auto-rev at 0)* | **L2** | **`□` (Square)** / R-Stick Down | **`L2`** (analog) / R-Stick Down | **`L2`** (analog) / R-Stick Down |
 | Handbrake | `Space` | **□ Square** | **`○` (Circle)** | **`○` (Circle)** | **`○` (Circle)** |

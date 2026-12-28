@@ -4,7 +4,7 @@ extends Node
 ## PS3 (DualShock 3) controller layer with universal Windows DirectInput support:
 ##   - Logical PS3 hardware abstraction (SDL/XInput, DirectInput 12-button PS USB, raw SIXAXIS 17-button)
 ##   - Custom remapping saved persistently to user://ps3_button_map.json via the in-game mapper wizard
-##   - "Your Layout" (default): R2 Gas, L2 Brake, □ Handbrake, Right Stick Steer, Left Stick Camera
+##   - "Your Layout" (default): R2 Gas, L2 Brake, □ Handbrake, Left Stick Steer, Right Stick Camera
 ##   - Three Gran Turismo 6 presets selectable from the pause menu
 ##   - Tap Select = Change Camera View, Hold Select (0.5s) = Reset Car to Road
 ##   - Progressive analog steering curve + D-pad steering + DualShock 3 rumble
@@ -13,7 +13,7 @@ signal controller_status_changed(connected: bool, dev_name: String, profile_name
 
 enum Layout { YOUR_LAYOUT, GT6_DEFAULT, GT6_TRIGGERS, GT6_BUMPERS }
 const LAYOUT_NAMES: Array[String] = [
-	"Your Layout (R2 Gas / L2 Brake / □ E-Brake / R-Stick Steer)",
+	"Your Layout (L-Stick Steer / R-Stick Camera / R2 Gas / L2 Brake)",
 	"GT6 Default (×/□ Gas/Brake)",
 	"GT6 Triggers (R2/L2 + ×/□ Shift)",
 	"GT6 Triggers (R2/L2 + L1/R1 Shift)",
@@ -597,8 +597,8 @@ func poll_frame(delta: float, menu_open: bool, wizard_capturing: bool) -> void:
 		just_toggle_headlights = is_logical_just_pressed("r3")
 		just_cycle_time = is_logical_just_pressed("dpad_up")
 		just_toggle_mute = is_logical_just_pressed("dpad_down")
-		var cam_x: float = get_logical_strength("steer_right") - get_logical_strength("steer_left")
-		var cam_y: float = get_logical_strength("lstick_up") - get_logical_strength("lstick_down")
+		var cam_x: float = get_logical_strength("rstick_right") - get_logical_strength("rstick_left")
+		var cam_y: float = get_logical_strength("rstick_up") - get_logical_strength("rstick_down")
 		camera_orbit = Vector2(_deadzone_linear(cam_x, camera_deadzone), _deadzone_linear(cam_y, camera_deadzone))
 	elif layout == Layout.GT6_DEFAULT:
 		just_shift_up = is_logical_just_pressed("r2")
@@ -658,12 +658,8 @@ func read_drive_inputs() -> Dictionary:
 	if not menu_blocking_drive:
 		var has_pad_or_override: bool = (active_device >= 0 or not Input.get_connected_joypads().is_empty() or not test_logical_override.is_empty())
 		if has_pad_or_override:
-			# Analog steering stick: Right Stick in "Your Layout", Left Stick in GT6 presets (+left / -right)
-			var raw_axis: float = 0.0
-			if layout == Layout.YOUR_LAYOUT:
-				raw_axis = get_logical_strength("rstick_left") - get_logical_strength("rstick_right")
-			else:
-				raw_axis = get_logical_strength("steer_left") - get_logical_strength("steer_right")
+			# All layouts use the left stick for steering (+left / -right).
+			var raw_axis: float = get_logical_strength("steer_left") - get_logical_strength("steer_right")
 			var curved: float = apply_analog_steer_curve(raw_axis, steer_deadzone)
 			if absf(curved) > 0.0:
 				steer = curved

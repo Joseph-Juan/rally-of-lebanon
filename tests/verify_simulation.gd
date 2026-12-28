@@ -363,18 +363,21 @@ func _physics_process(_delta: float) -> bool:
 
 
 func _check_your_layout(pad: GamepadController) -> void:
-	pad.test_logical_override = {"r2": 0.75, "l2": 0.25, "square": 1.0, "rstick_left": 1.0}
+	pad.test_logical_override = {"r2": 0.75, "l2": 0.25, "square": 1.0, "steer_left": 1.0}
 	pad.poll_frame(0.016, false, false)
 	var drive := pad.read_drive_inputs()
 	if drive["throttle"] != 0.75 or drive["brake"] != 0.25 or not drive["handbrake"]:
 		_fail("R2/L2/Square inputs incorrect: %s" % drive)
 	if drive["steer"] != 1.0 or not drive["is_analog_steer"] or pad.camera_orbit != Vector2.ZERO:
-		_fail("Right stick should steer independently of camera")
-	pad.test_logical_override = {"steer_right": 0.575, "lstick_up": 1.0}
+		_fail("Left stick should steer independently of camera")
+	pad.test_logical_override = {"rstick_right": 0.575, "rstick_up": 1.0}
 	_gm._process(0.016)
 	var cam := _gm.cam
 	if not cam.orbit_input.is_equal_approx(Vector2(0.5, 1.0)) or pad.read_drive_inputs()["steer"] != 0.0:
-		_fail("Left stick should move only the camera")
+		_fail("Right stick should move only the camera")
+	var neutral := pad.read_drive_inputs()
+	if neutral["throttle"] != 0.0 or neutral["brake"] != 0.0:
+		_fail("Camera movement must not operate the pedals")
 	var orbit := cam.orbit_input
 	for mode in range(4):
 		cam.mode = mode
@@ -397,7 +400,7 @@ func _check_your_layout(pad: GamepadController) -> void:
 	pad.poll_frame(0.016, true, true)
 	if pad.camera_orbit != Vector2.ZERO or not pad.menu_blocking_drive:
 		_fail("Setup must block driving and orbit")
-	pad.test_logical_override = {"steer_left": 0.14, "lstick_down": 0.14, "rstick_right": 1.0}
+	pad.test_logical_override = {"rstick_left": 0.14, "rstick_down": 0.14, "steer_right": 1.0}
 	pad.poll_frame(0.016, false, false)
 	if pad.camera_orbit != Vector2.ZERO or pad.read_drive_inputs()["steer"] != -1.0:
 		_fail("Camera deadzone or right steering failed")
@@ -424,7 +427,7 @@ func _check_mapper(pad: GamepadController) -> void:
 		_fail("Saved maps should suppress automatic setup")
 	pad.has_custom_map = false
 	_gm._maybe_auto_calibrate()
-	if not wizard.is_open() or not wizard.is_calibrating() or MenuOverlay.WIZARD_STEPS.size() != 19:
+	if not wizard.is_open() or not wizard.is_calibrating() or MenuOverlay.WIZARD_STEPS.size() != 20:
 		_fail("Missing first-connect setup")
 	var trigger := MenuOverlay.AxisHold.new(-1.0)
 	if not trigger.sample(4, -1.0, 0.5, true).is_empty() or not trigger.sample(4, 0.95, 0.2, true).is_empty():
@@ -448,7 +451,7 @@ func _check_mapper(pad: GamepadController) -> void:
 	wizard._draft_map = GamepadController.build_sdl_default_map()
 	wizard._assign_step(MenuOverlay.WIZARD_STEPS[10], left)
 	var mapped := wizard._draft_map
-	if mapped["rstick_right"] != [right] or mapped["l2"] != [{"type":"button", "index":15}]:
+	if mapped["steer_right"] != [right] or mapped["l2"] != [{"type":"button", "index":15}]:
 		_fail("Opposite stick binding or conflict cleanup failed")
 	wizard._assign_binding("square", {"type":"button", "index":0})
 	if not mapped["cross"].is_empty():

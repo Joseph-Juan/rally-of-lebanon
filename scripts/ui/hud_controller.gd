@@ -59,6 +59,7 @@ func _build_ui() -> void:
 	_hud_root.add_child(map_panel)
 
 	_minimap = MinimapCanvas.new()
+	_minimap.clip_contents = true
 	_minimap.custom_minimum_size = Vector2(180, 180)
 	(_minimap as MinimapCanvas).world = world
 	(_minimap as MinimapCanvas).vehicle = vehicle

@@ -2,10 +2,10 @@ class_name ZanWorldBuilder
 extends Node3D
 
 ## Builds the entire real-world Zan (Zane), Batroun, Lebanon tile from JSON + heightmap.bin:
-##  - Carved 221x221 terrain mesh + collision (slope/elevation vertex colors)
-##  - All 62 smoothed OSM roads with tarmac ribbons, dusty shoulders, and curb skirts
+##  - Carved 331x331 terrain mesh + collision (slope/elevation vertex colors)
+##  - All 62 smoothed OSM roads with a shared asphalt surface and joined shoulders
 ##  - SS1 guardrails, Rally of Lebanon Start/Finish gantries, safety tape cones
-##  - 53 real OSM Lebanese limestone houses (terracotta pitched or flat stone roofs)
+##  - Mapped Lebanese limestone houses (terracotta pitched or flat stone roofs)
 ##  - 4 Zane village square hero landmarks (Church of St. John, Ancient Oak, 1860 House, Welcome Sign)
 ##  - GPU-instanced Mediterranean olive, oak, cypress trees & shrubs (quality-scaled)
 
@@ -66,12 +66,15 @@ func load_and_build(tile_path: String = "res://data/tiles/zan_0_0") -> bool:
 		ss1_points.append(v)
 		ss1_cum_dist.append(d_acc)
 
-	_build_terrain()
-	_build_roads()
+	if not _build_roads(tile_path):
+		return false
+	_build_terrain(FileAccess.get_file_as_bytes(tile_path + "/cover.bin"))
 	_build_rally_props()
-	_build_buildings(buildings_data.get("buildings", []))
-	_build_landmarks(landmarks_data.get("landmarks", []))
+	ZanHouses.build(self, buildings_data.get("buildings", []))
+	var leaf_texture := ZanWoodland.create_leaf_texture()
+	_build_landmarks(landmarks_data.get("landmarks", []), leaf_texture)
 	_build_foliage(foliage_data)
+	ZanWoodland.build(self, tile_path + "/woodland.bin", foliage_data, leaf_texture)
 	return true
 
 
@@ -162,7 +165,7 @@ func _load_json(path: String) -> Dictionary:
 	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
 
 
-func _build_terrain() -> void:
+func _build_terrain(cover: PackedByteArray) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var half := tile_size_m * 0.5
@@ -186,10 +189,13 @@ func _build_terrain() -> void:
 
 			var h_norm := clampf(y / max_h, 0.0, 1.0)
 			# Rich olive-terrace green & dry Mediterranean earth blended into limestone rock on steep slopes
-			var grass := Color(0.18, 0.25, 0.11).lerp(Color(0.32, 0.30, 0.16), h_norm * 0.60)
-			var limestone := Color(0.42, 0.38, 0.31)
+			var grass := Color(0.41, 0.62, 0.36).lerp(Color(0.69, 0.74, 0.52), h_norm * 0.60)
+			var limestone := Color(0.97, 0.93, 0.85)
 			var rock_blend := clampf((slope - 0.22) / 0.38, 0.0, 1.0)
 			var col := grass.lerp(limestone, rock_blend)
+			var cover_idx := mini(int(v_uv * 220), 219) * 220 + mini(int(u_uv * 220), 219)
+			if cover[cover_idx] == 10:
+				col *= Color(0.66, 0.77, 0.68)
 
 			st.set_color(col)
 			st.set_uv(Vector2(u_uv, v_uv))
@@ -215,6 +221,7 @@ func _build_terrain() -> void:
 	terrain_mesh_inst = MeshInstance3D.new()
 	terrain_mesh_inst.name = "ZanTerrainMesh"
 	terrain_mesh_inst.mesh = mesh
+	terrain_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	terrain_mesh_inst.material_override = ProceduralTextures.create_terrain_material()
 	add_child(terrain_mesh_inst)
 
@@ -227,123 +234,64 @@ func _build_terrain() -> void:
 	add_child(body)
 
 
-func _build_roads() -> void:
-	var mat_tarmac_main := ProceduralTextures.create_tarmac_material(true)
-	var mat_tarmac_village := ProceduralTextures.create_tarmac_material(false)
-	var mat_shoulder := ProceduralTextures.create_shoulder_material()
-
+func _build_roads(tile_path: String) -> bool:
+	# The same indexed deck drives visuals and tire raycasts at every junction.
+	var file := FileAccess.open(tile_path + "/road_mesh.bin", FileAccess.READ)
+	if file == null:
+		push_error("Missing road_mesh.bin. Bake the tile with tools/bake_road_mesh.py.")
+		return false
 	var road_root := Node3D.new()
 	road_root.name = "ZanRoads"
 	add_child(road_root)
+	for road in roads_data["roads"]:
+		var points: Array[Vector2] = []
+		for p in road["points"]:
+			points.append(Vector2(float(p[0]), float(p[2])))
+		all_roads_xz.append({"pts": points, "is_ss1": road["is_ss1"], "width": road["width"]})
 
-	var roads_list: Array = roads_data.get("roads", [])
-	for r in roads_list:
-		var pts_raw: Array = r.get("points", [])
-		if pts_raw.size() < 2:
-			continue
-		var width := float(r.get("width", 5.6))
-		var is_ss1 := bool(r.get("is_ss1", false))
-		var hw := width * 0.5
-		var road_y_off := 0.20 if is_ss1 else 0.16  # priority lift eliminates junction Z-fighting & terrain poke-through
+	var tarmac := ProceduralTextures.create_tarmac_material()
+	var gravel := ProceduralTextures.create_shoulder_material()
+	var edge := StandardMaterial3D.new()
+	edge.albedo_color = Color(0.58, 0.56, 0.49)
+	edge.roughness = 0.95
+	var dash := edge.duplicate() as StandardMaterial3D
+	dash.albedo_color = Color(0.70, 0.57, 0.31)
+	var materials := [tarmac, gravel, gravel, edge, dash]
+	var names := ["Asphalt", "Shoulder", "Bank", "Edges", "CenterDashes"]
+	for layer in names.size():
+		var vertex_count := file.get_32()
+		var index_count := file.get_32()
+		var positions := file.get_buffer(12 * vertex_count).to_vector3_array()
+		var indices := file.get_buffer(4 * index_count).to_int32_array()
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var repeat := 5.5 if layer == 0 else 3.2
+		for point in positions:
+			st.set_uv(Vector2(point.x, point.z) / repeat)
+			st.add_vertex(point)
+		for idx in indices:
+			st.add_index(idx)
+		st.generate_normals()
+		var instance := MeshInstance3D.new()
+		instance.name = names[layer]
+		instance.mesh = st.commit()
+		instance.material_override = materials[layer]
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		road_root.add_child(instance)
+		if layer < 3:
+			var body := StaticBody3D.new()
+			body.set_meta("surface_type", "tarmac" if layer == 0 else "shoulder")
+			var collider := CollisionShape3D.new()
+			collider.shape = instance.mesh.create_trimesh_shape()
+			body.add_child(collider)
+			road_root.add_child(body)
 
-		var pts: Array[Vector3] = []
-		var pts2: Array[Vector2] = []
-		for p in pts_raw:
-			var v := Vector3(float(p[0]), float(p[1]) + road_y_off, float(p[2]))
-			pts.append(v)
-			pts2.append(Vector2(v.x, v.z))
-		all_roads_xz.append({"pts": pts2, "is_ss1": is_ss1, "width": width})
-
-		var st_tarmac := SurfaceTool.new()
-		st_tarmac.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var st_sh := SurfaceTool.new()
-		st_sh.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-		var v_acc := 0.0
-		var sh_w := 1.65
-		var skirt_drop := 1.65
-
-		for i in range(pts.size()):
-			var p := pts[i]
-			var prv := pts[maxi(0, i - 1)]
-			var nxt := pts[mini(pts.size() - 1, i + 1)]
-			var tan_v := Vector3(nxt.x - prv.x, 0.0, nxt.z - prv.z)
-			if tan_v.length_squared() < 0.001:
-				tan_v = Vector3(1, 0, 0)
-			else:
-				tan_v = tan_v.normalized()
-			var right := Vector3(-tan_v.z, 0.0, tan_v.x)  # right perpendicular in XZ
-			if i > 0:
-				v_acc += Vector2(p.x - prv.x, p.z - prv.z).length() / 10.0
-
-			# Tarmac ribbon vertices (subtle crown +0.02m in center)
-			st_tarmac.set_uv(Vector2(0.0, v_acc))
-			st_tarmac.add_vertex(p - right * hw)
-			st_tarmac.set_uv(Vector2(1.0, v_acc))
-			st_tarmac.add_vertex(p + right * hw)
-
-			# Dusty shoulder + embankment skirt on both sides
-			var l_in := p - right * (hw - 0.05) - Vector3(0, 0.02, 0)
-			var l_out := p - right * (hw + sh_w) - Vector3(0, 0.14, 0)
-			var l_sk := p - right * (hw + sh_w + 0.65) - Vector3(0, skirt_drop, 0)
-			var r_in := p + right * (hw - 0.05) - Vector3(0, 0.02, 0)
-			var r_out := p + right * (hw + sh_w) - Vector3(0, 0.14, 0)
-			var r_sk := p + right * (hw + sh_w + 0.65) - Vector3(0, skirt_drop, 0)
-
-			st_sh.set_uv(Vector2(0.0, v_acc)); st_sh.add_vertex(l_sk)
-			st_sh.set_uv(Vector2(0.3, v_acc)); st_sh.add_vertex(l_out)
-			st_sh.set_uv(Vector2(1.0, v_acc)); st_sh.add_vertex(l_in)
-			st_sh.set_uv(Vector2(1.0, v_acc)); st_sh.add_vertex(r_in)
-			st_sh.set_uv(Vector2(0.3, v_acc)); st_sh.add_vertex(r_out)
-			st_sh.set_uv(Vector2(0.0, v_acc)); st_sh.add_vertex(r_sk)
-
-		# Connect triangle strips (CW viewed from above -> +Y upward normal)
-		# Note: b->b+1 goes +right, b->b+2 goes +forward; CW from above is (b, b+2, b+3) and (b, b+3, b+1)
-		for i in range(pts.size() - 1):
-			var b := i * 2
-			st_tarmac.add_index(b); st_tarmac.add_index(b + 2); st_tarmac.add_index(b + 3)
-			st_tarmac.add_index(b); st_tarmac.add_index(b + 3); st_tarmac.add_index(b + 1)
-
-			var s := i * 6
-			# Left skirt + shoulder
-			for k in [0, 1]:
-				st_sh.add_index(s + k); st_sh.add_index(s + k + 6); st_sh.add_index(s + k + 7)
-				st_sh.add_index(s + k); st_sh.add_index(s + k + 7); st_sh.add_index(s + k + 1)
-			# Right shoulder + skirt
-			for k in [3, 4]:
-				st_sh.add_index(s + k); st_sh.add_index(s + k + 6); st_sh.add_index(s + k + 7)
-				st_sh.add_index(s + k); st_sh.add_index(s + k + 7); st_sh.add_index(s + k + 1)
-
-		st_tarmac.generate_normals()
-		var t_mesh := st_tarmac.commit()
-		var t_inst := MeshInstance3D.new()
-		t_inst.mesh = t_mesh
-		t_inst.material_override = mat_tarmac_main if (is_ss1 or r.get("highway") == "secondary") else mat_tarmac_village
-		road_root.add_child(t_inst)
-
-		var t_body := StaticBody3D.new()
-		t_body.set_meta("surface_type", "tarmac")
-		var t_col := CollisionShape3D.new()
-		t_col.shape = t_mesh.create_trimesh_shape()
-		t_body.add_child(t_col)
-		road_root.add_child(t_body)
-
-		st_sh.generate_normals()
-		var sh_mesh := st_sh.commit()
-		var sh_inst := MeshInstance3D.new()
-		sh_inst.mesh = sh_mesh
-		sh_inst.material_override = mat_shoulder
-		road_root.add_child(sh_inst)
-
-		var sh_body := StaticBody3D.new()
-		sh_body.set_meta("surface_type", "shoulder")
-		var sh_col := CollisionShape3D.new()
-		sh_col.shape = sh_mesh.create_trimesh_shape()
-		sh_body.add_child(sh_col)
-		road_root.add_child(sh_body)
-
-	# Build galvanized W-beam guardrails along steep SS1 mountain drop-offs
-	_build_guardrails(road_root, roads_data["ss1"].get("guardrails", []))
+	var extras: Dictionary = JSON.parse_string(file.get_buffer(file.get_length() - file.get_position()).get_string_from_utf8())
+	for change in extras["cut"]:
+		heightmap[int(change[0])] = float(change[1])
+	roads_data["ss1"]["guardrails"] = extras["guardrails"]
+	_build_guardrails(road_root, extras["guardrails"])
+	return true
 
 
 func _build_guardrails(parent: Node3D, runs: Array) -> void:
@@ -367,6 +315,10 @@ func _build_guardrails(parent: Node3D, runs: Array) -> void:
 	barrier_phys.friction = 0.22
 	barrier_phys.bounce = 0.06
 
+	# Reuse one unit box for the entire network. Physics remains per segment.
+	var beams: Array[Transform3D] = []
+	var posts: Array[Transform3D] = []
+	var reflectors: Array[Transform3D] = []
 	for run in runs:
 		for i in range(run.size() - 1):
 			var a := Vector3(float(run[i][0]), float(run[i][1]), float(run[i][2]))
@@ -376,14 +328,9 @@ func _build_guardrails(parent: Node3D, runs: Array) -> void:
 			if len_m < 0.5:
 				continue
 			var mid := (a + b) * 0.5
-			var beam := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(0.18, 0.34, len_m + 0.14)
-			beam.mesh = bm
-			beam.material_override = mat_steel
-			beam.position = mid + Vector3(0.0, 0.62, 0.0)
-			parent.add_child(beam)
-			beam.look_at(b + Vector3(0.0, 0.62, 0.0), Vector3.UP)
+			var facing := Basis.looking_at(seg.normalized(), Vector3.UP)
+			var size := Vector3(0.15, 0.30, len_m + 0.14)
+			beams.append(Transform3D(facing * Basis.from_scale(size), mid + Vector3.UP * 0.62))
 
 			# Solid barrier collider (prevents car pass-through & scrapes/deflects cleanly!)
 			var sb := StaticBody3D.new()
@@ -399,21 +346,24 @@ func _build_guardrails(parent: Node3D, runs: Array) -> void:
 			sb.look_at(b + Vector3(0.0, 0.68, 0.0), Vector3.UP)
 
 			# Vertical post + red safety reflector every ~5m
-			var post := MeshInstance3D.new()
-			var pm := BoxMesh.new()
-			pm.size = Vector3(0.10, 0.90, 0.10)
-			post.mesh = pm
-			post.material_override = mat_post
-			post.position = a + Vector3(0.0, 0.38, 0.0)
-			parent.add_child(post)
+			posts.append(Transform3D(Basis.from_scale(Vector3(0.12, 1.05, 0.12)), a + Vector3.UP * 0.33))
+			reflectors.append(Transform3D(Basis.from_scale(Vector3(0.14, 0.10, 0.14)), a + Vector3.UP * 0.80))
+	_batch_boxes(parent, beams, mat_steel)
+	_batch_boxes(parent, posts, mat_post)
+	_batch_boxes(parent, reflectors, mat_refl)
 
-			var refl := MeshInstance3D.new()
-			var rm := BoxMesh.new()
-			rm.size = Vector3(0.13, 0.12, 0.13)
-			refl.mesh = rm
-			refl.material_override = mat_refl
-			refl.position = a + Vector3(0.0, 0.80, 0.0)
-			parent.add_child(refl)
+
+func _batch_boxes(parent: Node3D, transforms: Array[Transform3D], mat: Material) -> void:
+	var boxes := MultiMesh.new()
+	boxes.transform_format = MultiMesh.TRANSFORM_3D
+	boxes.mesh = BoxMesh.new()
+	boxes.instance_count = transforms.size()
+	for i in transforms.size():
+		boxes.set_instance_transform(i, transforms[i])
+	var batch := MultiMeshInstance3D.new()
+	batch.multimesh = boxes
+	batch.material_override = mat
+	parent.add_child(batch)
 
 
 func _build_rally_props() -> void:
@@ -449,7 +399,7 @@ func _build_rally_props() -> void:
 			cm.height = 0.48
 			cone.mesh = cm
 			cone.material_override = mat_cone if absf(off_a) > 0.1 else mat_stripe
-			cone.position = Vector3(nx + cos(off_a) * 3.8, ny + 0.34, nz + sin(off_a) * 3.8)
+			cone.position = Vector3(nx + cos(off_a) * 3.8, ny + 0.44, nz + sin(off_a) * 3.8)
 			rally_props_root.add_child(cone)
 
 
@@ -497,94 +447,7 @@ func _build_gantry(pos: Vector3, face_toward: Vector3, line1: String, line2: Str
 		g.add_child(lbl)
 
 
-func _build_buildings(buildings: Array) -> void:
-	var root := Node3D.new()
-	root.name = "ZanOSMBuildings"
-	add_child(root)
-
-	var stone_mats: Array[StandardMaterial3D] = []
-	for s in range(4):
-		stone_mats.append(ProceduralTextures.create_limestone_wall_material(s))
-	var roof_terra := ProceduralTextures.create_terracotta_material()
-	var roof_flat := StandardMaterial3D.new()
-	roof_flat.albedo_color = Color(0.76, 0.73, 0.68)
-	roof_flat.roughness = 0.9
-
-	for b in buildings:
-		var poly: Array = b.get("polygon", [])
-		if poly.size() < 3:
-			continue
-		var gy := float(b["ground_y"])
-		var h := float(b["height"])
-		var shade := int(b.get("stone_shade", 0))
-		var is_terra := (str(b.get("roof_type", "terracotta_hip")) == "terracotta_hip")
-
-		var pts2: Array[Vector2] = []
-		var cx := 0.0
-		var cz := 0.0
-		for p in poly:
-			var v2 := Vector2(float(p[0]), float(p[1]))
-			pts2.append(v2)
-			cx += v2.x
-			cz += v2.y
-		cx /= pts2.size()
-		cz /= pts2.size()
-
-		# Extrude wall perimeter
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i in range(pts2.size()):
-			var a := pts2[i]
-			var b2 := pts2[(i + 1) % pts2.size()]
-			var p0 := Vector3(a.x, gy, a.y)
-			var p1 := Vector3(b2.x, gy, b2.y)
-			var p2 := Vector3(b2.x, gy + h, b2.y)
-			var p3 := Vector3(a.x, gy + h, a.y)
-			st.add_vertex(p0); st.add_vertex(p1); st.add_vertex(p2)
-			st.add_vertex(p0); st.add_vertex(p2); st.add_vertex(p3)
-		st.generate_normals()
-		var wall_mesh := st.commit()
-		var wall_inst := MeshInstance3D.new()
-		wall_inst.mesh = wall_mesh
-		var wm := stone_mats[shade % stone_mats.size()].duplicate() as StandardMaterial3D
-		wm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		wall_inst.material_override = wm
-		root.add_child(wall_inst)
-
-		# Simple collision body
-		var sb := StaticBody3D.new()
-		var cs := CollisionShape3D.new()
-		cs.shape = wall_mesh.create_trimesh_shape()
-		sb.add_child(cs)
-		root.add_child(sb)
-
-		# Roof (Lebanese pitched terracotta pyramid-hip OR flat concrete parapet)
-		var st_r := SurfaceTool.new()
-		st_r.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var peak_y := gy + h + (2.4 if is_terra else 0.15)
-		var center_v := Vector3(cx, peak_y, cz)
-		for i in range(pts2.size()):
-			var a := pts2[i]
-			var b2 := pts2[(i + 1) % pts2.size()]
-			var ea := Vector3(a.x, gy + h, a.y)
-			var eb := Vector3(b2.x, gy + h, b2.y)
-			if is_terra:
-				# Slight roof overhang
-				ea = Vector3(cx + (a.x - cx) * 1.08, gy + h - 0.12, cz + (a.y - cz) * 1.08)
-				eb = Vector3(cx + (b2.x - cx) * 1.08, gy + h - 0.12, cz + (b2.y - cz) * 1.08)
-			st_r.set_uv(Vector2(0, 0)); st_r.add_vertex(ea)
-			st_r.set_uv(Vector2(1, 0)); st_r.add_vertex(eb)
-			st_r.set_uv(Vector2(0.5, 1)); st_r.add_vertex(center_v)
-		st_r.generate_normals()
-		var r_inst := MeshInstance3D.new()
-		r_inst.mesh = st_r.commit()
-		var rm := (roof_terra if is_terra else roof_flat).duplicate() as StandardMaterial3D
-		rm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		r_inst.material_override = rm
-		root.add_child(r_inst)
-
-
-func _build_landmarks(landmarks: Array) -> void:
+func _build_landmarks(landmarks: Array, leaf_texture: Texture2D) -> void:
 	var root := Node3D.new()
 	root.name = "ZaneHeroLandmarks"
 	add_child(root)
@@ -600,7 +463,10 @@ func _build_landmarks(landmarks: Array) -> void:
 	mat_brass.metallic = 0.88
 	mat_brass.roughness = 0.30
 	var mat_oak_leaf := StandardMaterial3D.new()
-	mat_oak_leaf.albedo_color = Color(0.09, 0.21, 0.08)
+	mat_oak_leaf.albedo_color = Color(0.35, 0.45, 0.25)
+	mat_oak_leaf.albedo_texture = leaf_texture
+	mat_oak_leaf.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat_oak_leaf.alpha_scissor_threshold = 0.43
 	mat_oak_leaf.roughness = 0.88
 
 	for lm in landmarks:
@@ -655,6 +521,7 @@ func _build_landmarks(landmarks: Array) -> void:
 			cs.shape = cyl; cs.position = Vector3(0, 2.4, 0)
 			sb.add_child(cs); holder.add_child(sb)
 			# Layered sprawling oak canopy
+			var leaf_mesh := ZanWoodland.canopy_mesh()
 			for puff in [
 				[Vector3(0, 6.8, 0), 4.8],
 				[Vector3(-3.0, 5.9, 1.8), 3.4],
@@ -664,9 +531,10 @@ func _build_landmarks(landmarks: Array) -> void:
 				[Vector3(0.4, 8.6, 0.2), 3.1],
 			]:
 				var sp := MeshInstance3D.new()
-				var sm := SphereMesh.new()
-				sm.radius = puff[1]; sm.height = puff[1] * 1.45
-				sp.mesh = sm; sp.material_override = mat_oak_leaf
+				sp.mesh = leaf_mesh
+				sp.material_override = mat_oak_leaf
+				sp.rotation.y = float(puff[1]) * 3.7
+				sp.scale = Vector3(2.5, 1.75, 2.5) * float(puff[1])
 				sp.position = puff[0]
 				holder.add_child(sp)
 			# Stone circular seating wall around the oak
@@ -713,14 +581,6 @@ func _build_foliage(data: Dictionary) -> void:
 	mat_bark.albedo_color = Color(0.24, 0.18, 0.13)
 	mat_bark.roughness = 0.96
 
-	var mat_olive := StandardMaterial3D.new()
-	mat_olive.albedo_color = Color(0.18, 0.27, 0.15)  # silvery Batroun olive foliage
-	mat_olive.roughness = 0.88
-
-	var mat_oak := StandardMaterial3D.new()
-	mat_oak.albedo_color = Color(0.10, 0.22, 0.09)
-	mat_oak.roughness = 0.88
-
 	var mat_cypress := StandardMaterial3D.new()
 	mat_cypress.albedo_color = Color(0.06, 0.16, 0.08)
 	mat_cypress.roughness = 0.90
@@ -729,8 +589,6 @@ func _build_foliage(data: Dictionary) -> void:
 	mat_bush.albedo_color = Color(0.18, 0.24, 0.11)
 	mat_bush.roughness = 0.92
 
-	_spawn_tree_multimesh(root, "OliveTrees", data.get("olive", []), 2.8, 0.26, 2.5, 2.2, mat_bark, mat_olive)
-	_spawn_tree_multimesh(root, "OakTrees", data.get("oak", []), 3.4, 0.34, 3.0, 2.9, mat_bark, mat_oak)
 	_spawn_tree_multimesh(root, "CypressTrees", data.get("cypress", []), 2.2, 0.22, 1.15, 7.6, mat_bark, mat_cypress)
 	_spawn_bush_multimesh(root, "MediterraneanBushes", data.get("bush", []), mat_bush)
 
@@ -751,40 +609,16 @@ func _spawn_tree_multimesh(parent: Node3D, node_name: String, items: Array, trun
 	cyl.radial_segments = 6
 	mm_t.mesh = cyl
 
-	# Canopy MultiMesh — organic 3-lobe cluster for olive/oak, tapered spire for cypress
+	# Cypress spires. Broadleaf and pine stands use ZanWoodland instead.
 	var mm_c := MultiMesh.new()
 	mm_c.transform_format = MultiMesh.TRANSFORM_3D
 	mm_c.instance_count = count
-	if canopy_h > canopy_r * 3.0:
-		# Mediterranean Cypress spire
-		var sp := SphereMesh.new()
-		sp.radius = canopy_r
-		sp.height = canopy_h
-		sp.radial_segments = 8
-		sp.rings = 5
-		mm_c.mesh = sp
-	else:
-		var st_c := SurfaceTool.new()
-		var lobes := [
-			[Vector3(0.0, 0.0, 0.0), canopy_r * 0.92, canopy_h * 0.88],
-			[Vector3(canopy_r * 0.45, -canopy_h * 0.10, canopy_r * 0.25), canopy_r * 0.72, canopy_h * 0.72],
-			[Vector3(-canopy_r * 0.42, -canopy_h * 0.06, -canopy_r * 0.28), canopy_r * 0.76, canopy_h * 0.76],
-		]
-		var first_lobe := true
-		for lobe in lobes:
-			var lmesh := SphereMesh.new()
-			lmesh.radius = lobe[1]
-			lmesh.height = lobe[2]
-			lmesh.radial_segments = 7
-			lmesh.rings = 4
-			var xf_l := Transform3D(Basis.IDENTITY, lobe[0])
-			if first_lobe:
-				st_c.create_from(lmesh, 0)
-				first_lobe = false
-			else:
-				st_c.append_from(lmesh, 0, xf_l)
-		st_c.generate_normals()
-		mm_c.mesh = st_c.commit()
+	var sp := SphereMesh.new()
+	sp.radius = canopy_r
+	sp.height = canopy_h
+	sp.radial_segments = 7
+	sp.rings = 4
+	mm_c.mesh = sp
 
 	for i in range(count):
 		var e: Array = items[i]

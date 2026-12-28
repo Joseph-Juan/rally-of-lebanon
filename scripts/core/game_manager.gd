@@ -76,10 +76,10 @@ func _ready() -> void:
 	gamepad.name = "GamepadController"
 	add_child(gamepad)
 	vehicle.gamepad = gamepad
-	gamepad.controller_status_changed.connect(func(connected: bool, dev_name: String, profile_name: String):
+	gamepad.controller_status_changed.connect(func(connected: bool, dev_name: String, _profile_name: String):
 		if connected:
 			var disp: String = dev_name if dev_name != "" else "PS3 Pad"
-			_show_toast("Controller Connected: %s [%s] (%s)" % [disp, profile_name, gamepad.get_layout_name()])
+			_show_toast("Controller connected • %s" % disp)
 			_maybe_auto_calibrate.call_deferred()
 		else:
 			_show_toast("Controller Disconnected — Keyboard Active")

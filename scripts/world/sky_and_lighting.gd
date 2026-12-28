@@ -74,7 +74,7 @@ func apply_preset(idx: int) -> void:
 		# Crisp Mediterranean Morning (balanced contrast, non-blown-out!)
 		sun.rotation_degrees = Vector3(-40.0, 36.0, 0.0)
 		sun.light_color = Color(1.0, 0.94, 0.84)
-		sun.light_energy = 1.02
+		sun.light_energy = 0.61
 		sky_mat.sky_top_color = Color(0.14, 0.36, 0.72)
 		sky_mat.sky_horizon_color = Color(0.58, 0.74, 0.88)
 		sky_mat.ground_bottom_color = Color(0.22, 0.21, 0.16)
@@ -82,21 +82,21 @@ func apply_preset(idx: int) -> void:
 		env.ambient_light_energy = 0.30
 		env.fog_light_color = Color(0.64, 0.76, 0.86)
 		env.fog_density = 0.00048
-		env.tonemap_exposure = 0.86
+		env.tonemap_exposure = 0.78
 		hl_strength = 0.5
 	elif preset_index == 1:
 		# Golden Sunset over the Mediterranean
 		sun.rotation_degrees = Vector3(-16.0, -72.0, 0.0)
-		sun.light_color = Color(1.0, 0.60, 0.32)
-		sun.light_energy = 1.08
+		sun.light_color = Color(1.0, 0.78, 0.56)
+		sun.light_energy = 0.72
 		sky_mat.sky_top_color = Color(0.12, 0.20, 0.44)
-		sky_mat.sky_horizon_color = Color(0.86, 0.46, 0.24)
+		sky_mat.sky_horizon_color = Color(0.83, 0.61, 0.46)
 		sky_mat.ground_bottom_color = Color(0.14, 0.10, 0.08)
 		sky_mat.ground_horizon_color = Color(0.58, 0.34, 0.20)
 		env.ambient_light_energy = 0.26
-		env.fog_light_color = Color(0.76, 0.46, 0.28)
-		env.fog_density = 0.00062
-		env.tonemap_exposure = 0.90
+		env.fog_light_color = Color(0.64, 0.56, 0.54)
+		env.fog_density = 0.00105
+		env.tonemap_exposure = 0.82
 		hl_strength = 3.2
 	else:
 		# Night Stage (Rally of Lebanon night specials!)

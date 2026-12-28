@@ -530,7 +530,7 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.5.1"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.6"
 	if _lbl_title:
 		_lbl_title.text = "RALLY OF LEBANON — ZANE (%s)" % ver
 	_lbl_info.text = "GFX: %s  •  Time: %s  •  Box: %s  •  Audio: %s" % [

@@ -1,0 +1,2 @@
+# WorldCover class 10 is a byte value, never a line ending.
+*.bin binary

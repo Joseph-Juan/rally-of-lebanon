@@ -51,6 +51,7 @@ func _physics_process(_delta: float) -> bool:
 		# Let car settle on SS1 start tarmac for 1 second (120 ticks)
 		if _ticks == 2:
 			_check_mesh_normals(w.terrain_mesh_inst.mesh, "Terrain")
+			_check_zan_tile(w)
 			var zr := w.get_node_or_null("ZanRoads")
 			if zr and zr.get_child_count() > 0:
 				var first_road := zr.get_child(0) as MeshInstance3D
@@ -303,7 +304,7 @@ func _physics_process(_delta: float) -> bool:
 			_gm.gamepad.poll_frame(0.016, false, false)
 
 			# Check built-in CloudUpdater manifest & ZIP extraction
-			if _gm.updater == null or _gm.updater.local_build != 6 or _gm.updater.local_version != "v0.5.1":
+			if _gm.updater == null or _gm.updater.local_build != 7 or _gm.updater.local_version != "v0.6":
 				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
 					_gm.updater.local_build if _gm.updater else -1,
 					_gm.updater.local_version if _gm.updater else "null"
@@ -508,6 +509,32 @@ func _send_test_button(index: int, pressed: bool) -> void:
 	event.pressed = pressed
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
+
+
+func _check_zan_tile(world: ZanWorldBuilder) -> void:
+	var houses := world.get_node("ZanOSMBuildings").find_children("*", "StaticBody3D", false, false)
+	if houses.size() != 362:
+		_fail("Expected 362 mapped structures, got %d" % houses.size())
+	var stands := world.get_node("ZanWoodland")
+	var trees := 0
+	for stand in stands.get_children():
+		if stand.multimesh.use_colors:
+			trees += stand.multimesh.instance_count
+	if trees < 20000:
+		_fail("Missing WorldCover tree stands")
+	var space := world.get_world_3d().direct_space_state
+	var samples := 0
+	for center in [Vector3(6.41, 219, 46.76), Vector3(-176.8, 209, 6.04), Vector3(24.65, 224, 143.34)]:
+		for z in range(-2, 3):
+			for x in range(-2, 3):
+				var pos: Vector3 = center + Vector3(x, 0, z)
+				var ray := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 2, pos - Vector3.UP * 2)
+				var hit := space.intersect_ray(ray)
+				if hit.is_empty() or hit.collider.get_meta("surface_type", "") != "tarmac" or hit.normal.y < 0.9:
+					_fail("Junction blocked, missing or too steep near %s" % pos)
+					return
+				samples += 1
+	print("[Zane] %d houses, %d trees, %d junction raycasts OK" % [houses.size(), trees, samples])
 
 
 func _check_mesh_normals(mesh: Mesh, label: String) -> void:

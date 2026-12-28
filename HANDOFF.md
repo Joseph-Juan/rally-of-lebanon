@@ -6,13 +6,19 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated:** `2026-12-29` (by ChatGPT)
-- **Playable release on main:** `v0.7`, build 8, merge commit `d25f24a`
-- **Active WIP:** None. Retained `wip/v0.7-handling` at `6baaadd` after merging.
+- **Playable release on main:** `v0.8`, build 9, merge commit `2baca3f`
+- **Active WIP:** None. Retained `wip/v0.8-test-circuit` at `ac9b848` after merging.
 
-## Current priority — handling first
+## Current priority — Cedar Field player feedback
+- Read [ROADMAP.md](ROADMAP.md) first. The player liked v0.7 and wanted more realistic breakaway, launches and partial pedal input. Continue handling work before graphics. Ask about the feel of power oversteer, front push, recovery and pedal range on the player's pad.
+- Install Cloud Update → Start → Test car → Test Circuit • Cedar Field. Try RWD with traction control off at rest. Hold L2 firmly, apply full R2 and release L2. Compare TC on and the other cars. The original airfield has a timed lap, 0–100 straight and a skid pad off the first left. Hold Select or R to reset. Watch front/rear slip, wheelspin and pedal readings. The three setups still share the Evo body.
+- Adjusted transient grip and sliding friction, tire scrub, AWD coupling and brake launches. Added wheelspin cues and circuit marks. Godot 4.8 editor import and verify_simulation passed. All three cars completed the Zane and Cedar Field scripted drives. verify_airfield covered TC on/off and pressure replay. RWD launch peak wheel overspeed was 66 km/h with TC off and 12.3 with it on. These are simulation checks. Subjective realism needs a player drive.
+- **GUO HUA correction** — The Windows mapping reports buttons 8/9, but live 49-byte USB reports showed variable L2/R2 at offsets 18/19. Observed 15 L2 levels and R2 values 0, 196, 255. The read-only Windows helper in tools/GuoHuaTriggers.cs compiles on demand for this pad and falls back to normal mapping if unavailable. No driver install. The live link was seen at rest on Windows. Replaying 110/196 in Godot gave 43% brake and 77% gas together. Still confirm partial presses during actual play via the pause menu or circuit HUD. Preserve left stick steering, right camera, R2 gas, L2 brake and Square handbrake.
+
+## Prior v0.7 handling trial
 - **Read [ROADMAP.md](ROADMAP.md) before planning work.** The player wants realistic controllable driving and a deliberate pace. Hold graphics and map expansion through the handling feedback cycle. Start with player feedback on the AWD Evo, then compare the FWD hatch and RWD coupe on the same bend. Use smaller agents for scoped tasks, one release owner and tests with measurements.
 - **Player workflow** — Install Cloud Update (v0.7), then Start → Test car → Restart SS1 or Switch to Free Roam. Resume keeps the current car. Default is the Evo. Three distinct physics setups share the existing Evo body, wheelbase and sound system. Old saves are untouched and new ghosts and times are per car. No controller mapping changes. Pause now stops the physics while allowing menu input and the updater.
-- **Physics** — Adopted the combined-slip and wheel torque approach from Godot Advanced Vehicle 4.x under MIT, see CREDITS.md. New wheel inertia, tire load sensitivity, contact point forces, torque routing, axle coupling, steering geometry, progressive pedals, engine drag and shift cuts. GUO HUA has digital triggers. Switchable traction control defaults on. Simplified service ABS stays on. No physical pad drive this session. Model parameters are estimates.
+- **Physics** — Adopted the combined-slip and wheel torque approach from Godot Advanced Vehicle 4.x under MIT, see CREDITS.md. New wheel inertia, tire load sensitivity, contact point forces, torque routing, axle coupling, steering geometry, progressive pedals, engine drag and shift cuts. v0.7 read only GUO HUA trigger buttons. Switchable traction control defaults on. Simplified service ABS stays on. No physical pad drive this session. Model parameters are estimates.
 - **Verified on Windows Godot 4.8** — Both AGENTS.md commands exited 0 with the simulation pass banner. New `tests/verify_handling.gd` and `tests/verify_stage_drive.gd` passed with `--fixed-fps 120`. SS1 completed without resets on all three cars with TC on, peak 53.5 km/h and maximum centerline distance 1.64 m. Checked pad menu navigation, viewport fit, stationary pause and isolated per-car save/ghost reload. The first RWD run without traction control spun under sustained power around point 217. Turning TC off still allows power oversteer. Full-pace driving and subjective feedback remain open.
 - **Next** — Work from latest main on 1B in the roadmap. Compare player reports against flat braking, coast, turn and power-exit tests. Keep threshold changes evidence-based and retain the same test route. The previous visual priorities below are deferred.
 
@@ -29,7 +35,7 @@
 - The player clarified their preferred controls after v0.5. **Left stick steers, right stick orbits the camera**, R2 gas, L2 brake, Square handbrake. This supersedes the earlier stick directions. Your Layout is still the default. All three GT6 presets remain selectable.
 - R1/L1 shift up/down, hold Triangle for reverse, hold Circle to look back, Cross or tap Select for the next view, hold Select 0.5 s to reset. R3 click toggles beams, D-pad up/down changes time/mute, D-pad left/right also steers, Start opens the menu and L3 click is unused in this layout.
 - The player reported × and □ stuck on “Waiting for controller input” in v0.5. Windows identifies their controller as **GUO HUA PS3 GamePad** with 19 buttons and four axes. The generic PS3 profile omits the actual × and □ button numbers. The launcher loads `data/controllers/guo_hua_windows.txt` before SDL starts. The old updater launches Godot directly, so a guarded restart covers the first launch with this pad. No Windows driver changes are needed.
-- On this physical controller, simultaneous Windows and Godot checks with the new profile confirmed × 14 → 0, □ 15 → 2, ○ 13 → 1, △ 12 → 3, R2 9 → axis 5 and L2 8 → axis 4. Triggers are digital on this device. The sticks and other buttons were not physically tested.
+- On this physical controller, simultaneous Windows and Godot checks with the new profile confirmed × 14 → 0, □ 15 → 2, ○ 13 → 1, △ 12 → 3, R2 9 → axis 5 and L2 8 → axis 4. This mapping exposed only digital values. See the v0.8 USB findings above. The sticks and other buttons were not physically tested.
 - Setup checks button events and held state, ignores buttons already held at step start and prevents repeated presses from stealing previous steps. It calibrates both axes of each stick in 20 steps. Compatible v2 saves remain valid. Use **Map / Fix PS3 Controller Buttons (30s)** to redo a skipped or incomplete map. Tab skips a step, Esc cancels, Backspace restores automatic mapping.
 
 ## Prior controller verification
@@ -39,6 +45,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2026-12-29 — ChatGPT:** Released v0.8 build 9 in `ac9b848`, merged as `2baca3f`. Cedar Field, handling changes, GUO HUA analog pedal support and regression tests. Waiting for player feedback.
 - **2026-12-29 — ChatGPT:** Released v0.7 handling trial in `6baaadd`, merged as `d25f24a`. Added the development roadmap, per-wheel dynamics, three test car setups, a pause fix and driving regression tests.
 - **2026-12-28 — ChatGPT:** Released v0.6 build 7 in `f5b5769`, merged as `de5ea68`. Joined roads, enriched mapped buildings and woodland, added open textures and verified simulation and rendered views.
 - **2026-12-28 — ChatGPT:** Fixed PS3 setup in `3cf4e4a`, merged as `d46cc1a`. Confirmed the player's updated stick preference and merged `898e41a` as `a7509d3`. Both changes ship together in build 6.

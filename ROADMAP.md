@@ -1,0 +1,64 @@
+# Rally of Lebanon development plan
+
+**First goal** — Make the same stretch of road enjoyable to drive repeatedly in three cars. Keep Zane as the reference stage. Pause scenery expansion until the player likes the steering, braking and grip transitions on their controller.
+
+## 1. Get the car right
+
+| Order | What we build | What lets us move on |
+| --- | --- | --- |
+| 1A · v0.7 handling trial | One chassis simulation, independent wheel speeds, suspension loads, shared grip for cornering and braking, axle torque, progressive pedals and three car setups | All three finish SS1 under scripted control. Braking, coast, cornering, power delivery and controller checks pass. The first player drive is still pending. |
+| 1B · Tune the driver's inputs | Run the Evo through the same fast bend and tight village turn. Tune steering range, response time, return to center, throttle pickup and brake release one at a time. Compare the player's digital triggers with analog input. | The player can place the car on a line, make a small correction and release the brakes into a bend without fighting the controls. |
+| 1C · Tune grip and recovery | Check weight transfer while braking into a bend, lift-off rotation, off-camber crests, split tarmac/dirt, suspension bottoming, handbrake release and countersteering. Compare forces and wheel speeds with reference measurements when available. | Predictable breakaway, a useful recovery window and no abrupt grip spikes over a crest. Validate in both directions, with traction control on and off. |
+| 1D · Give each car a clear character | Refine torque curves, shift and clutch behaviour, wheel inertia, coast and power differential behaviour, and brake bias. Evaluate adjustable ABS separately. Recheck on a common chassis with only axle drive changed to isolate causes. | The player can tell which axle is driven through corner exit and can enjoy all three. Choose final real-world references and obtain dimensions and performance data before naming production cars. |
+
+**Keep graphics on hold through 1D.** Fix a collision, sightline, frame pacing or camera problem earlier if it prevents judging the car. A new map or body model can otherwise mask what actually changed.
+
+### The three test cars
+
+| Prototype | Design target | What to try on the same bend |
+| --- | --- | --- |
+| Evo VIII · AWD | 1,380 kg turbo, 48% front and 52% rear torque | Reference car. Brake straight, ease off into the bend and feed in power toward the exit. |
+| Hatch 1.6 · FWD | 1,070 kg, naturally aspirated, front-heavy | Accelerate while still turning. The front tires share steering and drive. Lifting should help the car tighten its line. |
+| Coupe 2.4 · RWD | 1,210 kg, naturally aspirated, near even axle loads | Squeeze the throttle and feel the rear rotate. Try traction control off after the first run. |
+
+The test fleet shares the existing Evo visual, wheelbase, collision shell and audio system. The power curves and masses are tuning assumptions. AWD is the third layout. A selectable locked off-road transfer case is outside this tarmac trial.
+
+### Evidence from the first pass
+
+These are measurements from the game on a flat test surface, not real-world vehicle validation. Each test uses 120 physics ticks per second. Steering commands enter after stick shaping. Numbers are rounded.
+
+| Evo check | v0.6 | v0.7 with traction control |
+| --- | ---: | ---: |
+| Speed after lifting for 1 s from 80 km/h | 67.8 km/h | 77.8 km/h |
+| Heading change after 1 s of quarter steering from 60 km/h | 30.3° | 17.1° |
+| Lateral acceleration magnitude at that point | 0.94 g | 0.60 g |
+| Braking distance from 80 to 1 km/h | 19.9 m | 27.1 m |
+
+The earlier code used chassis speed for wheel rotation and allowed 18% extra combined grip. It also applied forces partway toward the body origin. The new tires share a force limit, react to engine and brake torque and apply forces at the contact patch. A simplified ABS function remains on service brakes. The rear handbrake bypasses it. Traction control reduces torque when the driven wheels spin. It defaults on because the GUO HUA controller's triggers are digital.
+
+The full-stage test drives conservatively with a peak around 53 km/h. It checks continuity and basic controllability. It cannot assess steering feel, driving at rally pace or fidelity to a real car. Next feedback should name the car and whether a problem starts on braking, turn-in, mid-corner, acceleration or recovery. A short ordinary description is enough.
+
+## 2. Make the feedback match the car
+
+After handling sign-off, tie tire sound, road rumble and controller vibration to measured slip and surface changes. Tune camera damping, horizon behaviour and speed cues while preserving independent right-stick orbit. Test if the driver can hear or feel an approaching slide before the car spins. Keep feedback independent of the force calculations.
+
+## 3. Finish the three cars and one stage
+
+Source reusable, licensed meshes before building assets. Match the wheels, wheelbase, collision bounds, seating position and suspension travel to each car. Compare sound and instruments with the chosen engines. Review SS1 pace notes and corners at speed. Test resets, flying finish, individual records, ghosts, free roam and repeated restarts on the player's laptop. Measure frame times during driving.
+
+## 4. Resume graphics, then grow the game
+
+Use a short Zane section with a village junction, retaining walls and a wooded bend as the visual reference. Start with materials, tree silhouettes, lighting and mountain depth. Compare the same camera positions in motion at 720p on the Iris Xe. Target at least 30 FPS during a representative drive and check for stutters. Keep whichever changes improve the view without hurting steering response. Preserve Lebanese character where precise data is sparse. Expand to another stage only after this section and the full SS1 loop hold up. Later candidates include surface/weather variants, multi-stage events and cumulative times.
+
+## Development practice
+
+- Keep one release owner. Give small audits and independent test or UI tasks to lighter agents. Read the latest handoff, work on a branch, review the diff and finish with a pushed handoff. Keep the player on the one-click updater.
+- Record a reproducible example before tuning. Change one cause at a time, compare measurements and let player feedback settle questions of feel. This follows the test-and-feedback approach described in [OpenAI's guidance on long-running Codex tasks](https://developers.openai.com/blog/run-long-horizon-tasks-with-codex/).
+- Follow [AGENTS.md](AGENTS.md) and run the two additional driving checks in [README.md](README.md). Keep saves isolated in automated work. A passing test permits a handling trial. Player feedback determines when handling is ready for graphics work.
+- Review open projects before adding a dependency. Check license, Godot version, tick rate, input assumptions and whether code can be reused independently of demo assets. Record attribution in [CREDITS.md](CREDITS.md).
+
+### Controller research
+
+[Godot Advanced Vehicle 4.x](https://github.com/hoodedice/Godot-Advanced-Vehicle-4.x) is the closest match. We adapted its MIT combined-slip and wheel torque approach, kept our suspension queries, gearbox, camera, PS3 mapping and updater, and added smaller integration steps for wheel motion. The port uses some older Godot API names, so importing the entire demo would add migration work.
+
+[Godot Easy Vehicle Physics](https://github.com/DAShoe1/Godot-Easy-Vehicle-Physics) is a useful alternative for suspension setup, automatic shifting and adjustable assists. Keep it as a comparison if driving tests expose persistent problems. The exact Godot Car Controller attributed to `yashever75021` could not be verified. No code from similarly named projects was imported.

@@ -6,12 +6,13 @@ extends Resource
 
 @export var display_name: String = "Mitsubishi Lancer Evolution VIII (N4)"
 @export var short_name: String = "EVO VIII"
-@export var drivetrain: String = "AWD"
+const CAR_COUNT := 3
+@export_enum("FWD", "RWD", "AWD") var drivetrain: String = "AWD"
 @export var car_number: int = 8
 
 # Mass & chassis geometry (meters, kg)
 @export var mass_kg: float = 1380.0
-@export var center_of_mass: Vector3 = Vector3(0.0, 0.36, 0.14)
+@export var center_of_mass: Vector3 = Vector3(0.0, 0.47, -0.19)
 @export var wheel_radius: float = 0.316
 @export var track_half_front: float = 0.77
 @export var track_half_rear: float = 0.77
@@ -39,16 +40,20 @@ extends Resource
 @export var reverse_ratio: float = 3.30
 @export var final_drive: float = 4.53
 @export var drivetrain_efficiency: float = 0.88
-@export var front_torque_split: float = 0.44   # 44% F / 56% R playful tarmac balance
-@export var brake_force_front: float = 8200.0
-@export var brake_force_rear: float = 5600.0
+@export var front_torque_split: float = 0.48   # AWD centre split
+@export var torque_scale: float = 0.93
+@export var boost_gain: float = 0.62
+@export var wheel_inertia: float = 1.35  # kg m² for one wheel
+@export var diff_coupling: float = 13.0  # Nm per rad/s across a driven axle
+@export var brake_force_front: float = 11600.0
+@export var brake_force_rear: float = 4900.0
 @export var handbrake_force: float = 11000.0
 
 # Aero & rolling resistance
 @export var aero_drag_coeff: float = 0.46
 @export var aero_downforce_coeff: float = 0.58
-@export var rolling_resist_tarmac: float = 140.0
-@export var rolling_resist_dirt: float = 460.0
+@export var rolling_resist_tarmac: float = 0.014  # fraction of normal load
+@export var rolling_resist_dirt: float = 0.049
 
 # Tire grip (Pacejka-style parameters tuned for worn Lebanese limestone tarmac)
 @export var mu_tarmac: float = 1.02
@@ -60,8 +65,8 @@ extends Resource
 
 # Steering
 @export var max_steer_low_deg: float = 33.0
-@export var max_steer_high_deg: float = 10.5
-@export var steer_speed_rate: float = 6.5
+@export var max_steer_high_deg: float = 7.5
+@export var steer_speed_rate: float = 3.8
 
 # Sample 4G63T torque (Nm) including boost build-up
 func sample_engine_torque(rpm: float, boost_01: float) -> float:
@@ -71,8 +76,59 @@ func sample_engine_torque(rpm: float, boost_01: float) -> float:
 	if n > 0.85:
 		na *= lerpf(1.0, 0.76, (n - 0.85) / 0.2)
 	# Turbocharger boost adds strong mid-range pull (3500-5600 RPM)
-	var boost_mult := 1.0 + boost_01 * 0.62
-	return na * boost_mult
+	var boost_mult := 1.0 + boost_01 * boost_gain
+	return na * torque_scale * boost_mult
+
+
+func front_share() -> float:
+	if drivetrain == "FWD":
+		return 1.0
+	if drivetrain == "RWD":
+		return 0.0
+	return clampf(front_torque_split, 0.0, 1.0)
+
+
+# Handling prototypes share a body and wheelbase until the driving feel is signed off.
+static func create_for_index(index: int) -> CarSpec:
+	var car := create_evo8_spec()
+	if index == 1:
+		car.display_name = "Rally Hatch 1.6"
+		car.short_name = "HATCH 1.6"
+		car.drivetrain = "FWD"
+		car.mass_kg = 1070.0
+		car.center_of_mass = Vector3(0, 0.48, -0.32)
+		car.torque_scale = 0.67
+		car.max_boost_bar = 0.0
+		car.wheel_inertia = 1.05
+		car.diff_coupling = 7.0
+		car.gear_ratios = PackedFloat32Array([3.32, 2.12, 1.57, 1.23, 1.0])
+		car.final_drive = 4.86
+		car.spring_stiffness_front = 38000.0
+		car.spring_stiffness_rear = 27500.0
+		car.damper_bump = 3400.0
+		car.damper_rebound = 4200.0
+		car.anti_roll_front = 8000.0
+		car.anti_roll_rear = 10000.0
+		car.brake_force_front = 9700.0
+		car.brake_force_rear = 3300.0
+	elif index == 2:
+		car.display_name = "Rally Coupe 2.4"
+		car.short_name = "COUPE 2.4"
+		car.drivetrain = "RWD"
+		car.mass_kg = 1210.0
+		car.center_of_mass = Vector3(0, 0.44, -0.035)
+		car.torque_scale = 0.96
+		car.max_boost_bar = 0.0
+		car.wheel_inertia = 1.22
+		car.diff_coupling = 16.0
+		car.gear_ratios = PackedFloat32Array([3.16, 2.15, 1.59, 1.24, 0.98])
+		car.final_drive = 4.30
+		car.spring_stiffness_front = 36500.0
+		car.spring_stiffness_rear = 35000.0
+		car.anti_roll_rear = 11000.0
+		car.brake_force_front = 9400.0
+		car.brake_force_rear = 4700.0
+	return car
 
 static func create_evo8_spec() -> CarSpec:
 	return CarSpec.new()

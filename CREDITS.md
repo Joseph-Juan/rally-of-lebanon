@@ -18,4 +18,5 @@
 - Visual references for Zane include [Les Plus Beaux Villages du Liban](https://www.pbvliban.org/village/zane/) and [the village square on Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Zan-square-church-tree.jpg). No reference photographs are bundled.
 
 ## Engine
+- The combined slip and wheel torque calculations in `scripts/vehicles/rally_tire.gd` adapt Dechode's [Godot Advanced Vehicle via hoodedice's Godot 4 port](https://github.com/hoodedice/Godot-Advanced-Vehicle-4.x/blob/b9af3d680d40fb0e9a961886e0a572a19172228f/scripts/WheelSuspension.gd). [MIT license and copyright notice](licenses/Godot-Advanced-Vehicle-MIT.txt). No demo models or sounds are included.
 - **Godot Engine 4.8** (https://godotengine.org/) — MIT License.

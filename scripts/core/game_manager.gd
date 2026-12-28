@@ -9,7 +9,8 @@ extends Node3D
 
 enum Mode { RALLY, FREE_ROAM }
 const QUALITY_NAMES := ["LOW", "MEDIUM", "HIGH"]
-const BEST_TIME_PATH := "user://zan_ss1_best.json"
+const BEST_TIME_PATH := "user://zan_ss1_physics2_car%d_best.json"
+var active_car_index: int = 0
 
 var mode: Mode = Mode.RALLY
 var quality_level: int = 2
@@ -46,6 +47,8 @@ var _ghost_accum: float = 0.0
 
 
 func _ready() -> void:
+	# The menu, controller mapper and updater must stay responsive during pause.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	if GamepadController.restart_for_controller_mapping():
 		set_process(false)
 		get_tree().quit()
@@ -64,10 +67,11 @@ func _ready() -> void:
 		push_error("ZanWorld failed to load!")
 		return
 
-	# 3. Mitsubishi Lancer Evolution
+	# 3. Shared test chassis
 	vehicle = RallyVehicle.new()
+	vehicle.process_mode = Node.PROCESS_MODE_PAUSABLE
 	vehicle.name = "LancerEvo"
-	vehicle.spec = CarSpec.create_evo8_spec()
+	vehicle.spec = CarSpec.create_for_index(active_car_index)
 	add_child(vehicle)
 	sky.set_headlight_callback(vehicle.set_headlights_strength)
 
@@ -93,6 +97,7 @@ func _ready() -> void:
 
 	# 4. Multi-mode Camera
 	cam = RallyCamera.new()
+	cam.process_mode = Node.PROCESS_MODE_PAUSABLE
 	cam.name = "RallyCamera"
 	cam.target = vehicle
 	cam.current = true
@@ -100,6 +105,7 @@ func _ready() -> void:
 
 	# 5. Procedural 4G63T Audio
 	audio_sys = RallyAudio.new()
+	audio_sys.process_mode = Node.PROCESS_MODE_PAUSABLE
 	audio_sys.name = "RallyAudio"
 	audio_sys.vehicle = vehicle
 	add_child(audio_sys)
@@ -160,7 +166,20 @@ func _build_ghost_marker() -> void:
 	add_child(ghost_mesh)
 
 
+func select_car(index: int) -> void:
+	if index == active_car_index:
+		return
+	vehicle.set_car(CarSpec.create_for_index(index))
+	active_car_index = index
+	_load_best_data()
+
+
+func _car_label() -> String:
+	return vehicle.spec.short_name + " " + vehicle.spec.drivetrain
+
+
 func start_rally_stage(with_countdown: bool = true) -> void:
+	ghost_mesh.visible = false
 	mode = Mode.RALLY
 	world.set_rally_props_visible(true)
 	var pose := world.get_ss1_start_pose()
@@ -181,14 +200,19 @@ func start_rally_stage(with_countdown: bool = true) -> void:
 		countdown_timer = 3.0
 		stage_running = false
 		vehicle.frozen_for_countdown = true
-		_show_toast("SS1 — Zane Village Sprint (2.16 km)")
+		_show_toast("SS1 — Zane Village Sprint (2.16 km) • " + _car_label())
 	else:
 		countdown_timer = 0.0
 		stage_running = true
 		vehicle.frozen_for_countdown = false
 
 
-func start_free_roam() -> void:
+func start_free_roam(car_index: int = active_car_index) -> void:
+	if car_index != active_car_index:
+		select_car(car_index)
+		var pose := world.get_ss1_start_pose()
+		vehicle.reset_to_pose(pose["pos"], pose["yaw"])
+		cam.snap_to_target()
 	mode = Mode.FREE_ROAM
 	world.set_rally_props_visible(false)
 	ghost_mesh.visible = false
@@ -196,7 +220,7 @@ func start_free_roam() -> void:
 	stage_running = false
 	stage_finished = false
 	countdown_timer = 0.0
-	_show_toast("Free Roam — All Zane Roads Open (M to switch)")
+	_show_toast("Free Roam (M to switch) • " + _car_label())
 
 
 func toggle_mode() -> void:
@@ -378,7 +402,7 @@ func _update_rally_stage(delta: float) -> void:
 
 
 func _save_best_data() -> void:
-	var f := FileAccess.open(BEST_TIME_PATH, FileAccess.WRITE)
+	var f := FileAccess.open(BEST_TIME_PATH % active_car_index, FileAccess.WRITE)
 	if f == null:
 		return
 	f.store_string(JSON.stringify({"best_time": best_time, "ghost": best_ghost_samples}))
@@ -386,9 +410,12 @@ func _save_best_data() -> void:
 
 
 func _load_best_data() -> void:
-	if not FileAccess.file_exists(BEST_TIME_PATH):
+	best_time = 0.0
+	best_ghost_samples.clear()
+	var path := BEST_TIME_PATH % active_car_index
+	if not FileAccess.file_exists(path):
 		return
-	var f := FileAccess.open(BEST_TIME_PATH, FileAccess.READ)
+	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return
 	var parsed = JSON.parse_string(f.get_as_text())

@@ -71,7 +71,7 @@ func _process(delta: float) -> void:
 	var rpm_01 := clampf((rpm - 1000.0) / 6500.0, 0.0, 1.0)
 
 	# Detect throttle lift off boost -> brief soft BOV flutter ("stu-tu-tu")
-	if _prev_throttle > 0.55 and throttle < 0.15 and _prev_boost > 0.45:
+	if _prev_throttle >= 0.55 and throttle < 0.55 and _prev_boost > 0.45:
 		_bov_timer = 0.26
 		_bov_phase = 0.0
 	_prev_throttle = throttle

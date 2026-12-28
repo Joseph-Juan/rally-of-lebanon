@@ -15,6 +15,7 @@ var pacenotes: PacenoteSystem
 var _show_telemetry: bool = false
 var _hud_root: Control
 var _lbl_speed: Label
+var _unit_label: Label
 var _lbl_gear: Label
 var _lbl_rpm: Label
 var _lbl_boost: Label
@@ -185,12 +186,11 @@ func _build_ui() -> void:
 	_lbl_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	spd_box.add_child(_lbl_speed)
 
-	var unit_lbl := Label.new()
-	unit_lbl.text = "KM/H  •  LANCER EVO 4G63T"
-	unit_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	unit_lbl.add_theme_font_size_override("font_size", 11)
-	unit_lbl.add_theme_color_override("font_color", Color(0.75, 0.78, 0.82))
-	spd_box.add_child(unit_lbl)
+	_unit_label = Label.new()
+	_unit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_unit_label.add_theme_font_size_override("font_size", 11)
+	_unit_label.add_theme_color_override("font_color", Color(0.75, 0.78, 0.82))
+	spd_box.add_child(_unit_label)
 
 	# RPM bar
 	var rpm_bg := ColorRect.new()
@@ -229,14 +229,18 @@ func _process(_delta: float) -> void:
 
 	_lbl_speed.text = "%03d" % int(round(vehicle.speed_kmh))
 	_lbl_gear.text = "R" if vehicle.current_gear < 0 else ("N" if vehicle.current_gear == 0 else str(vehicle.current_gear))
+	_unit_label.text = "KM/H  •  %s %s" % [vehicle.spec.short_name, vehicle.spec.drivetrain]
 	var rpm_frac := clampf(vehicle.engine_rpm / vehicle.spec.redline_rpm, 0.0, 1.0)
 	_rpm_bar.size.x = 215.0 * rpm_frac
 	_rpm_bar.color = Color(0.95, 0.20, 0.18) if rpm_frac > 0.86 else (Color(0.96, 0.78, 0.18) if rpm_frac > 0.72 else Color(0.24, 0.88, 0.45))
 	_lbl_rpm.text = "RPM: %d  (%s)" % [int(vehicle.engine_rpm), "AUTO" if vehicle.auto_transmission else "MAN"]
 
-	var boost_frac := clampf(vehicle.boost_bar / vehicle.spec.max_boost_bar, 0.0, 1.0)
+	var boost_frac := clampf(vehicle.boost_bar / maxf(vehicle.spec.max_boost_bar, 0.01), 0.0, 1.0)
 	_boost_bar.size.x = 215.0 * boost_frac
 	_lbl_boost.text = "BOOST: %.2f bar   SURF: %s" % [vehicle.boost_bar, vehicle.primary_surface.to_upper()]
+
+	if vehicle.spec.max_boost_bar == 0.0:
+		_lbl_boost.text = "NATURALLY ASPIRATED    %s" % vehicle.primary_surface.to_upper()
 
 	if gm.mode == GameManager.Mode.RALLY:
 		_lbl_timer.text = "SS1  %s" % GameManager.format_time(gm.stage_time)

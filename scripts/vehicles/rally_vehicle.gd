@@ -1,9 +1,8 @@
 class_name RallyVehicle
 extends RigidBody3D
 
-## Custom raycast-suspension + Pacejka combined-slip AWD rally vehicle physics.
-## Tuned around the Mitsubishi Lancer Evolution VIII (4G63T turbo, 5-speed rally gearbox)
-## on worn Lebanese limestone tarmac, dusty village shoulders, and dirt edges.
+## Four independent contact patches and wheel speeds on a shared 120 Hz chassis.
+## Wheel order is front left, front right, rear left, rear right.
 
 @export var spec: CarSpec
 
@@ -17,6 +16,8 @@ var ext_reverse: bool = false
 var frozen_for_countdown: bool = false
 
 var auto_transmission: bool = true
+var traction_control := true
+var torque_cut := 0.0
 var gamepad: GamepadController
 
 # Telemetry state
@@ -40,6 +41,7 @@ var longitudinal_g: float = 0.0
 var is_reversing: bool = false
 var backfire_timer: float = 0.0
 
+var tires: Array[RallyTire] = []
 var wheel_hits: Array[Dictionary] = []
 var wheel_local_pos: Array[Vector3] = []
 var wheel_compression: Array[float] = [0.0, 0.0, 0.0, 0.0]
@@ -50,6 +52,8 @@ var wheel_dust: Array[CPUParticles3D] = []
 
 var visual_refs: Dictionary = {}
 var _prev_vel: Vector3 = Vector3.ZERO
+var _shift_cut := 0.0
+var _hill_hold := true
 var _shift_cooldown: float = 0.0
 var _manual_override_timer: float = 0.0
 var _prev_throttle: float = 0.0
@@ -60,11 +64,14 @@ func _ready() -> void:
 	if spec == null:
 		spec = CarSpec.create_evo8_spec()
 
-	mass = spec.mass_kg
-	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = spec.center_of_mass
-	linear_damp = 0.04
-	angular_damp = 0.35
+	set_car(spec)
+	_reset_wheels()
+	# Drag and rolling resistance are modelled below. Avoid hidden speed loss
+	# from the project's default linear damping.
+	linear_damp_mode = DAMP_MODE_REPLACE
+	linear_damp = 0.0
+	angular_damp_mode = DAMP_MODE_REPLACE
+	angular_damp = 0.08
 	continuous_cd = true
 	can_sleep = false
 
@@ -75,14 +82,6 @@ func _ready() -> void:
 	col.shape = box
 	col.position = Vector3(0.0, 0.84, 0.0)
 	add_child(col)
-
-	# Wheel anchor points: [FL, FR, RL, RR] (forward = -Z)
-	wheel_local_pos = [
-		Vector3(-spec.track_half_front, spec.wheel_attach_y, spec.wheelbase_front_z),
-		Vector3( spec.track_half_front, spec.wheel_attach_y, spec.wheelbase_front_z),
-		Vector3(-spec.track_half_rear,  spec.wheel_attach_y, spec.wheelbase_rear_z),
-		Vector3( spec.track_half_rear,  spec.wheel_attach_y, spec.wheelbase_rear_z),
-	]
 
 	visual_refs = LancerEvoVisual.build(self)
 
@@ -117,7 +116,42 @@ func _ready() -> void:
 		wheel_hits[i] = {"grounded": false, "surface": "none"}
 
 
+func set_car(new_spec: CarSpec) -> void:
+	spec = new_spec
+	mass = spec.mass_kg
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = spec.center_of_mass
+	# Wheel anchor points: [FL, FR, RL, RR] (forward = -Z)
+	wheel_local_pos = [
+		Vector3(-spec.track_half_front, spec.wheel_attach_y, spec.wheelbase_front_z),
+		Vector3( spec.track_half_front, spec.wheel_attach_y, spec.wheelbase_front_z),
+		Vector3(-spec.track_half_rear,  spec.wheel_attach_y, spec.wheelbase_rear_z),
+		Vector3( spec.track_half_rear,  spec.wheel_attach_y, spec.wheelbase_rear_z),
+	]
+
+
+func _reset_wheels() -> void:
+	tires.clear()
+	for i in 4:
+		tires.append(RallyTire.new())
+		wheel_spin_angle[i] = 0.0
+	_hill_hold = true
+	torque_cut = 0.0
+	_shift_cut = 0.0
+	_shift_cooldown = 0.0
+	backfire_timer = 0.0
+	_prev_throttle = 0.0
+	throttle_in = 0.0
+	brake_in = 0.0
+	handbrake_on = false
+	speed_mps = 0.0
+	speed_kmh = 0.0
+	forward_speed = 0.0
+	avg_slip_ratio = 0.0
+
+
 func reset_to_pose(pos: Vector3, yaw_rad: float) -> void:
+	_reset_wheels()
 	global_position = pos
 	global_rotation = Vector3(0.0, yaw_rad, 0.0)
 	linear_velocity = Vector3.ZERO
@@ -223,9 +257,11 @@ func _read_inputs(delta: float) -> void:
 				is_reversing = false
 				current_gear = maxi(1, current_gear + 1)
 				_manual_override_timer = 3.0
+				_shift_cut = 0.11
 			elif shift_dn_pressed and current_gear > 1:
 				current_gear -= 1
 				_manual_override_timer = 3.0
+				_shift_cut = 0.11
 
 	if frozen_for_countdown:
 		# Allow revving the Evo at the start line!
@@ -236,25 +272,33 @@ func _read_inputs(delta: float) -> void:
 		steer_angle_rad = move_toward(steer_angle_rad, 0.0, delta * 4.0)
 		return
 
-	throttle_in = raw_th
-	brake_in = raw_br
+	# Progressive pedal application also gives binary GUO HUA triggers a usable
+	# pressure ramp. Release the brake quickly for trail braking.
+	throttle_in = move_toward(throttle_in, raw_th, delta * (4.5 if raw_th > throttle_in else 9.0))
+	brake_in = move_toward(brake_in, raw_br, delta * (6.5 if raw_br > brake_in else 10.0))
 	handbrake_on = raw_hb
 	reverse_in = raw_rev
 
-	# Speed-sensitive steering curve for crisp keyboard + DualShock 3 analog control
-	var spd := linear_velocity.length()
-	var spd_t := clampf(spd / 48.0, 0.0, 1.0)
-	var max_deg := lerpf(spec.max_steer_low_deg, spec.max_steer_high_deg, spd_t * spd_t)
-	var target_steer := deg_to_rad(max_deg) * clampf(raw_st, -1.0, 1.0)
-	var steer_rate := spec.steer_speed_rate * (2.4 if is_analog_steer else 1.0)
-	steer_angle_rad = move_toward(steer_angle_rad, target_steer, steer_rate * deg_to_rad(max_deg) * delta)
+	# Keep parking lock, then taper to a smaller range on fast stage sections.
+	var speed := absf(linear_velocity.dot(global_transform.basis.z))
+	var limit := steering_limit(speed)
+	var target_steer := limit * clampf(raw_st, -1.0, 1.0)
+	var rate := spec.steer_speed_rate * (1.35 if is_analog_steer else 1.0)
+	if absf(target_steer) < absf(steer_angle_rad) or target_steer * steer_angle_rad < 0.0:
+		rate *= 1.45
+	steer_angle_rad = move_toward(steer_angle_rad, target_steer, rate * limit * delta)
 
 	# Smart anti-lag pop on high-RPM throttle lift
-	if _prev_throttle > 0.7 and throttle_in < 0.15 and engine_rpm > 4700.0:
+	if _prev_throttle > 0.7 and raw_th < 0.15 and engine_rpm > 4700.0:
 		backfire_timer = 0.12
-	_prev_throttle = throttle_in
+	_prev_throttle = raw_th
 	if backfire_timer > 0.0:
 		backfire_timer -= delta
+
+
+func steering_limit(speed: float) -> float:
+	var travel := 1.0 / (1.0 + pow(speed / 9.0, 2.0))
+	return deg_to_rad(lerpf(spec.max_steer_high_deg, spec.max_steer_low_deg, travel))
 
 
 func _update_drivetrain(delta: float) -> void:
@@ -263,6 +307,7 @@ func _update_drivetrain(delta: float) -> void:
 	speed_mps = linear_velocity.length()
 	speed_kmh = speed_mps * 3.6
 
+	_shift_cut = maxf(0.0, _shift_cut - delta)
 	if _shift_cooldown > 0.0:
 		_shift_cooldown -= delta
 	if _manual_override_timer > 0.0:
@@ -278,12 +323,13 @@ func _update_drivetrain(delta: float) -> void:
 			else:
 				is_reversing = true
 				current_gear = -1
-		elif gamepad != null and gamepad.using_gamepad:
+		elif (gamepad != null and gamepad.using_gamepad) or use_external_input:
 			if is_reversing:
 				is_reversing = false
 				current_gear = maxi(1, current_gear)
 		elif auto_transmission:
-			if brake_in > 0.45 and throttle_in < 0.1 and forward_speed < 1.2:
+			# Ignore brake pressure remaining from a countdown or menu transition.
+			if Input.is_action_pressed("brake") and brake_in > 0.45 and throttle_in < 0.1 and forward_speed < 1.2:
 				is_reversing = true
 				current_gear = -1
 			elif throttle_in > 0.25 and is_reversing and forward_speed > -1.0:
@@ -291,7 +337,7 @@ func _update_drivetrain(delta: float) -> void:
 				current_gear = 1
 
 	var gear_ratio := spec.reverse_ratio if current_gear < 0 else (spec.gear_ratios[clampi(current_gear - 1, 0, spec.gear_ratios.size() - 1)] if current_gear > 0 else 0.0)
-	var wheel_omega := absf(forward_speed) / spec.wheel_radius
+	var wheel_omega := absf(_shaft_speed())
 	var driven_rpm := wheel_omega * gear_ratio * spec.final_drive * 60.0 / TAU
 	var rev_th: float = 1.0 if (is_reversing and reverse_in) else throttle_in
 	var free_rev_target := lerpf(spec.idle_rpm, spec.redline_rpm * 0.96, rev_th)
@@ -303,17 +349,22 @@ func _update_drivetrain(delta: float) -> void:
 		var target_rpm := maxf(spec.idle_rpm, lerpf(driven_rpm, maxf(driven_rpm, free_rev_target * 0.68), slip_blend * rev_th))
 		engine_rpm = clampf(move_toward(engine_rpm, target_rpm, delta * 8200.0), spec.idle_rpm, spec.redline_rpm + 200.0)
 
-	# Auto shifting (paused temporarily when driver taps manual shift L2/R2)
+	# Avoid upshifting solely because the driven wheels have broken traction.
 	if auto_transmission and _manual_override_timer <= 0.0 and not frozen_for_countdown and not is_reversing and _shift_cooldown <= 0.0:
-		if engine_rpm >= spec.shift_up_rpm and current_gear < spec.gear_ratios.size():
+		if engine_rpm >= spec.shift_up_rpm and current_gear < spec.gear_ratios.size() and wheel_omega * spec.wheel_radius < absf(forward_speed) * 1.22 + 1.0:
 			current_gear += 1
-			_shift_cooldown = 0.26
+			_shift_cooldown = 0.30
+			_shift_cut = 0.12
 			backfire_timer = 0.08
 		elif engine_rpm <= spec.shift_down_rpm and current_gear > 1:
 			current_gear -= 1
-			_shift_cooldown = 0.22
+			_shift_cooldown = 0.26
+			_shift_cut = 0.08
 
 	# 4G63T turbocharger spool
+	if spec.max_boost_bar <= 0.0:
+		boost_bar = 0.0
+		return
 	var boost_target := 0.0
 	if rev_th > 0.25 and engine_rpm > 2400.0:
 		boost_target = clampf((engine_rpm - 2200.0) / 2400.0, 0.0, 1.0) * rev_th
@@ -321,9 +372,53 @@ func _update_drivetrain(delta: float) -> void:
 	boost_bar = move_toward(boost_bar, boost_target * spec.max_boost_bar, spool_rate * spec.max_boost_bar * delta)
 
 
+func _shaft_speed() -> float:
+	var front := (tires[0].omega + tires[1].omega) * 0.5
+	var rear := (tires[2].omega + tires[3].omega) * 0.5
+	return lerpf(rear, front, spec.front_share())
+
+
+func _drive_torque(delta: float) -> float:
+	# Optional slip control for a digital accelerator. Cut engine torque only,
+	# never correct yaw, change grip or apply a force to the body.
+	var slip := 0.0
+	if traction_control and not handbrake_on and not is_reversing and throttle_in > 0.05:
+		for i in 4:
+			if tires[i].load_n > 100.0 and tires[i].drive_nm > 0.0:
+				slip = maxf(slip, tires[i].slip_ratio)
+	var threshold := 0.11 if primary_surface == "tarmac" else 0.18
+	var reduction := 0.85 * smoothstep(threshold, threshold + 0.24, slip)
+	torque_cut = move_toward(torque_cut, reduction, delta * (10.0 if reduction > torque_cut else 2.0))
+	if not traction_control:
+		torque_cut = 0.0
+	if frozen_for_countdown or current_gear == 0 or _shift_cut > 0.0:
+		return 0.0
+	var ratio := spec.reverse_ratio if is_reversing else spec.gear_ratios[current_gear - 1]
+	var pedal := (1.0 if reverse_in else brake_in) if is_reversing else throttle_in
+	var boost := boost_bar / maxf(0.01, spec.max_boost_bar)
+	var speed := _shaft_speed()
+	var rpm := absf(speed) * ratio * spec.final_drive * 60.0 / TAU
+	var limiter := 1.0 - smoothstep(spec.redline_rpm - 200.0, spec.redline_rpm + 100.0, rpm)
+	var torque := spec.sample_engine_torque(engine_rpm, boost) * pedal * limiter * (1.0 - torque_cut)
+	if is_reversing:
+		torque *= -0.55
+	# Closed-throttle engine drag drops away as the automatic clutch opens.
+	var clutch := smoothstep(spec.idle_rpm, spec.idle_rpm * 1.6, rpm)
+	torque -= signf(speed) * (1.0 - pedal) * clutch * (11.0 + rpm * 0.004)
+	return torque * ratio * spec.final_drive * spec.drivetrain_efficiency
+
+
+func _wheel_steer(i: int) -> float:
+	if i >= 2 or absf(steer_angle_rad) < 0.0001:
+		return 0.0
+	# Inner wheel follows a tighter circle than the outer wheel.
+	var wheelbase := spec.wheelbase_rear_z - spec.wheelbase_front_z
+	return atan(wheelbase / (wheelbase / tan(steer_angle_rad) + wheel_local_pos[i].x))
+
+
 func _apply_suspension_and_tires(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
-	var max_ray_len := spec.rest_length + spec.wheel_radius + 0.14
+	var max_ray_len := spec.rest_length + spec.wheel_radius
 	var exclude := [get_rid()]
 
 	var surf_counts := {"tarmac": 0, "shoulder": 0, "dirt": 0}
@@ -368,7 +463,7 @@ func _apply_suspension_and_tires(delta: float) -> void:
 		}
 
 		var k := spec.spring_stiffness_front if i < 2 else spec.spring_stiffness_rear
-		var comp_vel := (comp - prev_compression[i]) / maxf(delta, 0.0001)
+		var comp_vel := clampf((comp - prev_compression[i]) / delta, -3.5, 3.5)
 		var c := spec.damper_bump if comp_vel >= 0.0 else spec.damper_rebound
 		normal_loads[i] = maxf(0.0, comp * k + comp_vel * c)
 
@@ -388,128 +483,70 @@ func _apply_suspension_and_tires(delta: float) -> void:
 	elif surf_counts["dirt"] > 0:
 		primary_surface = "dirt"
 
-	# Engine drive torque at wheels
-	var boost_01 := boost_bar / maxf(0.01, spec.max_boost_bar)
-	var eng_torque := spec.sample_engine_torque(engine_rpm, boost_01) * throttle_in
-	var gear_ratio := spec.reverse_ratio if is_reversing else (spec.gear_ratios[clampi(current_gear - 1, 0, spec.gear_ratios.size() - 1)] if current_gear > 0 else 0.0)
-	var total_wheel_force := 0.0
-	if not frozen_for_countdown and current_gear != 0:
-		total_wheel_force = eng_torque * gear_ratio * spec.final_drive * spec.drivetrain_efficiency / spec.wheel_radius
-		if is_reversing:
-			total_wheel_force = -absf(total_wheel_force) * 0.55
+	# A bounded viscous coupling transfers equal and opposite torque across
+	# each driven axle. Use both speeds from the start of this physics tick.
+	var torque := _drive_torque(delta)
+	var drive: Array[float] = []
+	for axle in 2:
+		var share := spec.front_share() if axle == 0 else 1.0 - spec.front_share()
+		var difference := tires[axle * 2].omega - tires[axle * 2 + 1].omega
+		var lock := clampf(difference * spec.diff_coupling, -240.0, 240.0) if share > 0.0 else 0.0
+		drive.append(torque * share * 0.5 - lock)
+		drive.append(torque * share * 0.5 + lock)
 
-	# Apply active reverse throttle (full 1.0 when GT6 △ is held, or brake_in on keyboard auto-reverse)
-	var active_drive_th := throttle_in
-	if is_reversing:
-		var reverse_drive_amount: float = 1.0 if reverse_in else brake_in
-		total_wheel_force = -spec.sample_engine_torque(engine_rpm, boost_01 * 0.5) * spec.reverse_ratio * spec.final_drive * 0.52 / spec.wheel_radius * reverse_drive_amount
-		active_drive_th = reverse_drive_amount
-
-	# Pass 2: Suspension normal + Pacejka combined-slip tire forces
-	for i in range(4):
-		var h: Dictionary = wheel_hits[i]
-		if not h.get("grounded", false):
+	# Hold only at spawn/countdown or following a deliberate stop.
+	if throttle_in > 0.01 or is_reversing:
+		_hill_hold = false
+	elif brake_in > 0.2 and speed_mps < 0.25:
+		_hill_hold = true
+	var holding := frozen_for_countdown or (_hill_hold and speed_mps < 0.75)
+	var com_offset := global_transform.basis * center_of_mass
+	for i in 4:
+		var tire := tires[i]
+		var rear_lock := handbrake_on and i >= 2
+		var brakes := spec.brake_force_front if i < 2 else spec.brake_force_rear
+		var brake := brakes * (0.0 if is_reversing else brake_in)
+		if rear_lock:
+			brake += spec.handbrake_force
+		brake *= spec.wheel_radius * 0.5
+		var hit := wheel_hits[i]
+		if not hit["grounded"]:
+			tire.step(spec, delta, Vector2.ZERO, 0, 0, 0, drive[i], brake, false)
+			wheel_spin_angle[i] -= tire.omega * delta
 			wheel_dust[i].emitting = false
 			continue
 
-		var normal: Vector3 = h["normal"]
-		var contact: Vector3 = h["point"]
-		var load_n := normal_loads[i]
-		var r_offset := contact - global_position
-
-		# Apply vertical suspension force along hit normal (blended with car up for bump stability)
-		var susp_dir := normal.lerp(global_transform.basis.y, 0.35).normalized()
-		apply_force(susp_dir * load_n, r_offset)
-
-		# Wheel frame basis (rotated by steer on front axle)
-		var is_front := (i < 2)
-		var steer_i := steer_angle_rad if is_front else 0.0
-		var w_fwd := (-global_transform.basis.z).rotated(normal, steer_i)
-		w_fwd = (w_fwd - normal * w_fwd.dot(normal)).normalized()
-		var w_right := w_fwd.cross(normal).normalized()
-
-		# Contact patch velocity
-		var vel_at_pt := linear_velocity + angular_velocity.cross(r_offset)
-		var v_lon := vel_at_pt.dot(w_fwd)
-		var v_lat := vel_at_pt.dot(w_right)
-
-		# Surface friction mu
-		var surf: String = h["surface"]
+		var normal: Vector3 = hit["normal"]
+		var contact: Vector3 = hit["point"]
+		var offset := contact - global_position
+		var forward := (-global_transform.basis.z).slide(normal).normalized().rotated(normal, _wheel_steer(i))
+		var right := forward.cross(normal)
+		# RigidBody3D forces use origin-relative points, velocities rotate about COM.
+		var velocity := linear_velocity + angular_velocity.cross(offset - com_offset)
+		var local := Vector2(velocity.dot(forward), velocity.dot(right))
+		var surf := wheel_surfaces[i]
 		var mu := spec.mu_tarmac
-		var roll_r := spec.rolling_resist_tarmac
+		var rolling := spec.rolling_resist_tarmac
 		if surf == "shoulder":
 			mu = spec.mu_shoulder
-			roll_r = spec.rolling_resist_tarmac * 1.9
-		elif surf == "dirt":
+			rolling *= 1.9
+		elif surf != "tarmac":
 			mu = spec.mu_dirt
-			roll_r = spec.rolling_resist_dirt
-
-		# AWD torque distribution (rear-biased 44/56 for crisp rally turn-in)
-		var axle_share := (spec.front_torque_split * 0.5) if is_front else ((1.0 - spec.front_torque_split) * 0.5)
-		var f_drive := total_wheel_force * axle_share
-
-		# Braking & hydraulic handbrake (locks rear -> drops lateral grip for hairpin rotation!)
-		var f_brake := 0.0
-		if not is_reversing and brake_in > 0.01:
-			f_brake = (spec.brake_force_front * 0.5 if is_front else spec.brake_force_rear * 0.5) * brake_in
-		if handbrake_on and not is_front:
-			f_brake += spec.handbrake_force * 0.5
-			mu *= 0.42  # rear breakaway for rally hairpins
-
-		var f_lon := f_drive
-		if frozen_for_countdown or (active_drive_th < 0.05 and absf(v_lon) < 1.2):
-			# Strong hill-hold stop braking so Evo 8 stays dead still on steep Batroun slopes
-			f_lon = -v_lon * 6500.0
-			if frozen_for_countdown:
-				# Cancel downhill gravity component along forward axis
-				var grav_lon := Vector3(0.0, -9.81, 0.0).dot(w_fwd) * (spec.mass_kg * 0.25)
-				f_lon -= grav_lon
-		elif absf(v_lon) > 0.15:
-			f_lon -= signf(v_lon) * (f_brake + roll_r)
-
-		# Pacejka-style lateral slip angle force
-		var slip_angle := atan2(v_lat, maxf(absf(v_lon), 1.4))
-		var bx := spec.pacejka_b * slip_angle
-		var lat_norm := sin(spec.pacejka_c * atan(bx - spec.pacejka_e * (bx - atan(bx))))
-		var f_lat := -lat_norm * mu * load_n
-
-		# Smooth low-speed lateral damping to prevent micro-sliding
-		if absf(v_lon) < 2.2:
-			var blend := clampf(absf(v_lon) / 2.2, 0.0, 1.0)
-			f_lat = lerpf(-v_lat * 1600.0, f_lat, blend)
-
-		# Combined-slip friction ellipse clamp
-		var max_f := maxf(1.0, mu * load_n * 1.18)
-		var total_f := Vector2(f_lon, f_lat)
-		if total_f.length() > max_f:
-			total_f = total_f.normalized() * max_f
-			f_lon = total_f.x
-			f_lat = total_f.y
-
-		# Gentle tire force application slightly higher than contact patch for anti-flip stability
-		var tire_apply_pt := r_offset * 0.65
-		apply_force(w_fwd * f_lon + w_right * f_lat, tire_apply_pt)
-
-		# Spin animation
-		wheel_spin_angle[i] -= (v_lon / spec.wheel_radius) * delta
-
-		# Track slip for audio & dust
-		var wheel_slip := clampf(absf(slip_angle) / 0.45, 0.0, 1.5)
-		if handbrake_on and not is_front and absf(v_lon) > 2.0:
-			wheel_slip = 1.2
-		slip_accum += wheel_slip
-
-		# Emit dust on dusty shoulder/dirt or hard tarmac drift
-		var should_dust := (absf(v_lon) > 3.5) and (surf != "tarmac" or wheel_slip > 0.72)
+			rolling = spec.rolling_resist_dirt
+		var load_n := normal_loads[i]
+		tire.step(spec, delta, local, load_n, mu, rolling, drive[i], brake, not rear_lock)
+		if holding:
+			var slope := Vector2(forward.y, right.y) * load_n / maxf(normal.y, 0.5)
+			tire.force = (slope - local * 6500.0).limit_length(tire.capacity)
+			tire.omega = 0.0
+		apply_force(normal * load_n + forward * tire.force.x + right * tire.force.y, offset)
+		wheel_spin_angle[i] -= tire.omega * delta
+		var slip := clampf(Vector2(tire.slip_ratio, tire.slip_angle / 0.45).length(), 0.0, 1.5)
+		slip_accum += slip
 		wheel_dust[i].global_position = contact + normal * 0.12
-		wheel_dust[i].emitting = should_dust
+		wheel_dust[i].emitting = absf(local.x) > 3.5 and (surf != "tarmac" or slip > 0.72)
 
-	avg_slip_ratio = slip_accum * 0.25 if grounded_count > 0 else 0.0
-
-	# Subtle anti-roll stabilization torque in air/extreme lean so jumps don't flip awkwardly
-	if grounded_count >= 1:
-		var upright_err := global_transform.basis.y.cross(Vector3.UP)
-		apply_torque(upright_err * 950.0)
+	avg_slip_ratio = slip_accum * 0.25
 
 
 func _apply_aero(_delta: float) -> void:
@@ -539,7 +576,7 @@ func _update_visuals(_delta: float) -> void:
 			var wp := wheel_local_pos[i]
 			var drop := spec.rest_length - wheel_compression[i]
 			piv.position = Vector3(wp.x, wp.y - drop, wp.z)
-		piv.rotation.y = steer_angle_rad if i < 2 else 0.0
+		piv.rotation.y = _wheel_steer(i)
 		spn.rotation.x = wheel_spin_angle[i]
 
 	var braking := (brake_in > 0.15 or handbrake_on)

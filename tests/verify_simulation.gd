@@ -304,7 +304,7 @@ func _physics_process(_delta: float) -> bool:
 			_gm.gamepad.poll_frame(0.016, false, false)
 
 			# Check built-in CloudUpdater manifest & ZIP extraction
-			if _gm.updater == null or _gm.updater.local_build != 7 or _gm.updater.local_version != "v0.6":
+			if _gm.updater == null or _gm.updater.local_build != 8 or _gm.updater.local_version != "v0.7":
 				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
 					_gm.updater.local_build if _gm.updater else -1,
 					_gm.updater.local_version if _gm.updater else "null"
@@ -352,6 +352,7 @@ func _physics_process(_delta: float) -> bool:
 			if _gm.pacenotes.active_note.is_empty():
 				_fail("Pacenotes did not trigger at 400m!")
 			print("[Systems] ToD='%s' Quality='%s' ActiveNote='%s'" % [tod, q, _gm.pacenotes.active_note.get("text", "")])
+			_check_car_menu()
 
 			if _failed:
 				print("=== VERIFICATION FAILED ===")
@@ -361,6 +362,43 @@ func _physics_process(_delta: float) -> bool:
 				quit(0)
 			return true
 	return false
+
+
+func _check_car_menu() -> void:
+	var menu := _gm.menu
+	var car := _gm.vehicle
+	if not menu.is_open():
+		menu.toggle_pause()
+	if not paused or car.can_process() or not menu.can_process() or not _gm.updater.can_process():
+		_fail("Pause must stop the chassis while keeping the menu and cloud updater active")
+	menu._btn_car.pressed.emit()
+	menu.toggle_pause()
+	if paused or car.spec.drivetrain != "AWD" or _gm.active_car_index != 0:
+		_fail("Resume should keep the current car")
+	menu.toggle_pause()
+	menu._btn_car.grab_focus()
+	menu.handle_pad_nav(false, false, true)
+	menu.handle_pad_nav(false, true, false)
+	menu.handle_pad_nav(false, false, true)
+	if menu.is_open() or car.spec.drivetrain != "FWD" or not car.frozen_for_countdown or car.mass != car.spec.mass_kg:
+		_fail("Pad selection did not restart in the FWD hatch")
+	menu.toggle_pause()
+	menu._btn_car.grab_focus()
+	menu.handle_pad_nav(false, false, true)
+	menu.handle_pad_nav(false, true, false)
+	menu.handle_pad_nav(false, true, false)
+	menu.handle_pad_nav(false, false, true)
+	if menu.is_open() or car.spec.drivetrain != "RWD" or _gm.mode != GameManager.Mode.FREE_ROAM or car.frozen_for_countdown:
+		_fail("Pad selection did not enter free roam in the RWD coupe")
+	if car.tires[0].omega != 0.0 or car.current_gear != 1 or car.boost_bar != 0.0:
+		_fail("Drivetrain state carried over on car switch")
+	menu._btn_traction.pressed.emit()
+	if car.traction_control:
+		_fail("Traction control did not switch off")
+	menu._btn_traction.pressed.emit()
+	_gm.select_car(0)
+	_gm.start_rally_stage(false)
+	print("[Cars] Resume, pad selection, SS1/Free Roam and traction toggle checked")
 
 
 func _check_your_layout(pad: GamepadController) -> void:

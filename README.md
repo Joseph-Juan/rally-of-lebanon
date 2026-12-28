@@ -8,7 +8,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start & 1-Click Cloud Updates (v0.6)
+## Quick Start & 1-Click Cloud Updates (v0.7)
 
 1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
 2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
@@ -18,13 +18,19 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
+## Handling trial
+
+Open the pause menu with **Start** or **Esc**. Press **Test car** to cycle between the Evo VIII (AWD), Hatch 1.6 (FWD) and Coupe 2.4 (RWD). Choose **Restart SS1** or **Switch to Free Roam** to drive the selected car. **Resume Driving** keeps the current car. Changing cars starts at the stage start. Best times and ghosts are separate for each prototype. The previous release's save stays intact.
+
+All three use the same Evo body for now. The HUD shows which setup is active. Traction control defaults on for digital triggers and can be switched off in the menu. Simplified ABS remains active on the foot brake. The handbrake can lock the rear wheels. See the [development plan](ROADMAP.md) for the driving tests, measurements and goals.
+
 ## Controls
 
-**Your Layout** is the default in v0.6. Move the left stick to steer and the right stick to look around. Release the right stick to center the camera. Use **Layout** in the pause menu to cycle through all four presets.
+**Your Layout** is the default in v0.7. Move the left stick to steer and the right stick to look around. Release the right stick to center the camera. Use **Layout** in the pause menu to cycle through all four presets.
 
 ### Set up your PS3 controller
 
-If v0.5 setup is stuck on × or □, press **Esc** to leave setup and open the pause menu with **Esc** if needed. Choose **Install Cloud Update (v0.6)**. On Windows the launcher now supplies a dedicated profile for the 19-button GUO HUA PS3 GamePad. Setup checks for held buttons as well as quick taps. If setup already finished with skipped buttons, reopen it from the pause menu.
+If v0.5 setup is stuck on × or □, press **Esc** to leave setup and open the pause menu with **Esc** if needed. Choose **Install Cloud Update (v0.7)**. On Windows the launcher now supplies a dedicated profile for the 19-button GUO HUA PS3 GamePad. Setup checks for held buttons as well as quick taps. If setup already finished with skipped buttons, reopen it from the pause menu.
 
 Setup opens automatically the first time the game detects a controller without a compatible saved map. If you used v0.4, map your controller once more. Press and hold each control until the prompt turns green, then release it. Move each stick fully in the direction shown. The game learns the opposite direction automatically.
 
@@ -54,13 +60,13 @@ L3 (left stick click) has no driving action in Your Layout. Setup includes it fo
 
 ---
 
-## What's Inside (v0.6)
+## What's Inside (v0.7)
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
 The game loads prebuilt local data. Scenery follows the available maps, with estimated details where coverage is incomplete.
 - **Elevation:** Real **AWS Terrarium DEM** (`zoom 13`), **`331 × 331`** heightmap (`369.6m – 727.0m` ASL, Zane village center at `583.0m` ASL).
 - The **62 OpenStreetMap roads** share a continuous tarmac mesh at junctions. Visible pavement and tire collision use the same triangles. Gravel shoulders, bank skirts and 19 guardrail runs follow the joined surface.
-- **Stage SS1:** `2157m` along real OSM `way 103145387`, with `12` auto-generated co-driver pacenotes from real road curvature, start/finish gantries, sector splits, best-time persistence (`user://zan_ss1_best.json`), and ghost replay.
+- **Stage SS1:** `2157m` along real OSM `way 103145387`, with `12` auto-generated co-driver pacenotes from real road curvature, start/finish gantries, sector splits, best-time persistence (`user://zan_ss1_physics2_car%d_best.json`), and ghost replay.
 - The **362 buildings** use 53 OpenStreetMap footprints and 309 satellite estimates from Microsoft. Facades, roof shapes and some heights are inferred. The square also includes these landmarks.
   - **Church of Saint John the Baptist** (limestone nave, belfry bell tower, brass bell, cross)
   - **Centuries-Old Oak Tree**
@@ -71,7 +77,7 @@ The game loads prebuilt local data. Scenery follows the available maps, with est
 ### Real 3D Mitsubishi Lancer Evolution (Group N4 Rally Spec)
 - **3D Model (`assets/cars/lancer_evo.glb`):** Real **Mitsubishi Lancer Evolution VI (Tommi Mäkinen Edition)** (`CC BY 4.0`, see [CREDITS.md](CREDITS.md)) with interior Recaro seats, hood vents, white rally wheels, red Brembo calipers, working headlights, and dynamic brake lights — rigged with live steering, spinning, and suspension travel! *(Procedural `Evo8MeshBuilder` remains as fallback.)*
 - **Data-driven `CarSpec`** (`scripts/vehicles/car_spec.gd`) so adding future cars (Evo VIII, Rally2, Rally4, etc.) only requires a new config + `.glb` model.
-- **Custom 120 Hz raycast suspension** (`scripts/vehicles/rally_vehicle.gd`): anti-roll bars, bump/rebound damping, hill-hold start braking, simplified Pacejka combined-slip tire model with friction ellipse, per-surface grip (`tarmac` / `shoulder` / `dirt`), **4G63T turbocharger spool (1.45 bar)**, 5-speed close-ratio rally gearbox, rear-biased **AWD (44/56)**, hydraulic handbrake hairpin breakaway, dust particles, and anti-lag exhaust pops.
+- **Custom 120 Hz raycast suspension** (`scripts/vehicles/rally_vehicle.gd`): anti-roll bars, bump/rebound damping, hill-hold start braking, combined-slip tires with individual wheel inertia and load sensitivity, per-surface grip (`tarmac` / `shoulder` / `dirt`), **4G63T turbocharger spool (1.45 bar)**, 5-speed close-ratio rally gearbox, rear-biased **AWD (48/52)**, hydraulic handbrake hairpin breakaway, dust particles, and anti-lag exhaust pops.
 - **Warm Procedural Audio** (`scripts/vehicles/rally_audio.gd`): 44.1 kHz 2-pole low-pass filtered **4G63T exhaust synth** (eliminates high-RPM sine whine), soft blow-off valve flutter (`stu-tu-tu`) on throttle lift from boost, deep muffled backfire thumps, band-passed tire scrub noise, gravel rumble, and instant **`V` Mute**.
 
 ---
@@ -131,6 +137,10 @@ That outputs a matching tile into `data/tiles/batroun_1_0/` using the exact same
 ```bash
 # Headless physics, mesh-normal, launch, handbrake & mode test suite
 godot4 --headless --audio-driver Dummy --path . --script res://tests/verify_simulation.gd
+
+# Flat handling checks and full SS1 drives with each car
+godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_handling.gd
+godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_stage_drive.gd
 
 # Automated OpenGL3 screenshot capture (Linux + Xvfb)
 xvfb-run -a -s "-screen 0 1280x720x24" godot4 --rendering-driver opengl3 --audio-driver Dummy --path . --script res://tests/capture_screenshots.gd

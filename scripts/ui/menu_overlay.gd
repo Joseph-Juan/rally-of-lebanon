@@ -66,6 +66,9 @@ var _lbl_title: Label
 var _lbl_info: Label
 var _lbl_pad_live: Label
 var _buttons: Array[Button] = []
+var _btn_car: Button
+var _btn_traction: Button
+var _pending_car: int = 0
 var _first_btn: Button
 var _btn_update: Button
 var _btn_layout: Button
@@ -113,8 +116,10 @@ func toggle_pause() -> void:
 	if _is_calibrating:
 		_cancel_wizard()
 	_is_open = not _is_open
+	get_tree().paused = _is_open
 	_panel.visible = _is_open
 	if _is_open:
+		_pending_car = gm.active_car_index
 		_card.visible = true
 		_wiz_card.visible = false
 		_refresh_info()
@@ -407,7 +412,7 @@ func _build_ui() -> void:
 	_panel.add_child(_card)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 7)
+	vb.add_theme_constant_override("separation", 4)
 	_card.add_child(vb)
 
 	_lbl_title = Label.new()
@@ -443,12 +448,17 @@ func _build_ui() -> void:
 		gm.cycle_controller_layout()
 		_refresh_info()
 	)
+	_btn_car = _add_btn(vb, "Test car", func():
+		_pending_car = (_pending_car + 1) % CarSpec.CAR_COUNT
+		_refresh_info()
+	)
 	_add_btn(vb, "Restart SS1 — Zane Village Sprint", func():
+		gm.select_car(_pending_car)
 		gm.start_rally_stage(true)
 		toggle_pause()
 	)
 	_add_btn(vb, "Switch to Free Roam (All Zane Roads)", func():
-		gm.start_free_roam()
+		gm.start_free_roam(_pending_car)
 		toggle_pause()
 	)
 	_add_btn(vb, "Cycle Time of Day (Morning / Sunset / Night)", func():
@@ -461,6 +471,10 @@ func _build_ui() -> void:
 	)
 	_add_btn(vb, "Toggle Gearbox (Auto / Manual)", func():
 		gm.vehicle.auto_transmission = not gm.vehicle.auto_transmission
+		_refresh_info()
+	)
+	_btn_traction = _add_btn(vb, "Traction Control", func():
+		gm.vehicle.traction_control = not gm.vehicle.traction_control
 		_refresh_info()
 	)
 	_btn_vib = _add_btn(vb, "Controller Vibration: ON", func():
@@ -530,9 +544,14 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.6"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.7"
 	if _lbl_title:
 		_lbl_title.text = "RALLY OF LEBANON — ZANE (%s)" % ver
+	var car := CarSpec.create_for_index(_pending_car)
+	_btn_traction.text = "Traction Control  •  " + ("ON" if gm.vehicle.traction_control else "OFF")
+	_btn_car.text = "Test car: %s • %s  ›" % [car.short_name, car.drivetrain]
+	if _pending_car != gm.active_car_index:
+		_btn_car.text += "  (Restart / Free Roam)"
 	_lbl_info.text = "GFX: %s  •  Time: %s  •  Box: %s  •  Audio: %s" % [
 		GameManager.QUALITY_NAMES[gm.quality_level],
 		SkyAndLighting.PRESET_NAMES[gm.sky.preset_index],

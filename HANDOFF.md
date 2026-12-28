@@ -10,6 +10,7 @@
 - **Active WIP:** None. Retained `wip/v0.6-zan-map` at `f5b5769` after merging.
 
 ## v0.6 Zane village and approaches
+- **Live update check:** Simulated v0.5.1 saw build 7, downloaded the main archive and extracted 110 files to an isolated folder. Compared map binaries and textures by SHA-256 and checked scripts against the release. Fresh editor import and simulation from the download passed. The first request hit the old 90 s timeout. A retry with the game's User-Agent succeeded. v0.6 increases the timeout to 180 s for subsequent updates. Keep archive size in mind as assets grow.
 - The player wants the atmosphere of a Lebanese rally stage, especially what passes near the car. Aim for PS3-era racing realism over time. Look for reusable open assets and village photos first. Fill gaps where surveys are unavailable. Keep the one-click update and the preferred v0.5.1 controls below.
 - All 62 roads now share joined pavement, shoulders, clipped paint and banks. The visible road and collision triangles match. The bake smooths connectors, lowers terrain locally and splits barriers around junctions. This tile assumes at-grade crossings. Separate bridges by layer before applying the same approach elsewhere.
 - Replaced 33 random houses with 309 Microsoft satellite outlines, retaining 53 OSM buildings. Two outlines were trimmed away from the roads. Added terrain foundations, facade details, roofs and water tanks. Heights, architecture and individual tree locations are approximate.

@@ -23,6 +23,7 @@ var updater: CloudUpdater
 var pacenotes: PacenoteSystem
 var hud: HUDController
 var menu: MenuOverlay
+var _auto_calibration_shown: bool = false
 
 # Stage state
 var countdown_timer: float = 0.0
@@ -73,10 +74,8 @@ func _ready() -> void:
 	gamepad.controller_status_changed.connect(func(connected: bool, dev_name: String, profile_name: String):
 		if connected:
 			var disp: String = dev_name if dev_name != "" else "PS3 Pad"
-			if not gamepad.is_known_device() and not gamepad.has_custom_map:
-				_show_toast("PS3 Pad Connected (GT6 Layout) — Esc > Map PS3 Buttons if needed")
-			else:
-				_show_toast("Controller Connected: %s [%s] (%s)" % [disp, profile_name, gamepad.get_layout_name()])
+			_show_toast("Controller Connected: %s [%s] (%s)" % [disp, profile_name, gamepad.get_layout_name()])
+			_maybe_auto_calibrate.call_deferred()
 		else:
 			_show_toast("Controller Disconnected — Keyboard Active")
 	)
@@ -125,6 +124,17 @@ func _ready() -> void:
 	sky.apply_quality(quality_level)
 	world.apply_quality(quality_level)
 	start_rally_stage(false)
+	_maybe_auto_calibrate.call_deferred()
+
+
+func _maybe_auto_calibrate() -> void:
+	if _auto_calibration_shown or not gamepad.is_connected_pad() or gamepad.has_custom_map:
+		return
+	_auto_calibration_shown = true
+	if not menu.is_open():
+		menu.toggle_pause()
+	if not menu.is_calibrating():
+		menu.start_calibration_wizard()
 
 
 func _build_ghost_marker() -> void:
@@ -265,7 +275,7 @@ func _process(delta: float) -> void:
 			gamepad.stop_vibration()
 		return
 
-	# Active driving hotkeys (keyboard + Gran Turismo 6 PS3 controls)
+	# Active driving hotkeys (keyboard + PS3 controls)
 	if cam:
 		cam.look_back = Input.is_action_pressed("look_back") or (gamepad != null and gamepad.look_back_held)
 		cam.orbit_input = gamepad.camera_orbit if gamepad != null else Vector2.ZERO

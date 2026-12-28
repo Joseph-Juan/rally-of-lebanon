@@ -164,10 +164,10 @@ func _physics_process(_delta: float) -> bool:
 			if not is_finite(smp) or absf(smp) > 0.76:
 				_fail("Audio sample out of range or non-finite: %s" % smp)
 
-			# Check GT6 Controller defaults, keyboard-only InputMap hygiene, and custom mapper helpers
+			# Check controller defaults, keyboard-only InputMap hygiene, and custom mapper helpers
 			var pad := _gm.gamepad
-			if pad.layout != GamepadController.Layout.GT6_DEFAULT:
-				_fail("Expected default layout GT6_DEFAULT, got %d" % int(pad.layout))
+			if pad.layout != GamepadController.Layout.YOUR_LAYOUT:
+				_fail("Expected default layout YOUR_LAYOUT, got %d" % int(pad.layout))
 			for act in ["look_back", "toggle_headlights", "camera_next", "reset_car"]:
 				if not InputMap.has_action(act):
 					_fail("Missing InputMap action '%s'!" % act)
@@ -189,13 +189,17 @@ func _physics_process(_delta: float) -> bool:
 			var lay1 := _gm.cycle_controller_layout()
 			var lay2 := _gm.cycle_controller_layout()
 			var lay3 := _gm.cycle_controller_layout()
-			if lay0 == lay1 or lay1 == lay2 or lay3 != lay0:
-				_fail("GT6 layout cycling broken: %s -> %s -> %s -> %s" % [lay0, lay1, lay2, lay3])
+			var lay4 := _gm.cycle_controller_layout()
+			if [lay0, lay1, lay2, lay3] != GamepadController.LAYOUT_NAMES or lay4 != lay0:
+				_fail("Expected all four controller layouts and a return to Your Layout")
 			var vib_off := _gm.toggle_vibration()
 			var vib_on := _gm.toggle_vibration()
 			if vib_off or not vib_on:
 				_fail("Controller vibration toggle broken!")
 
+			_check_your_layout(pad)
+			_check_mapper(pad)
+			pad.layout = GamepadController.Layout.GT6_DEFAULT
 			# Test GT6 Default logical injection: Cross = Gas, Square = Brake
 			pad.test_logical_override = {"cross": 1.0}
 			var inp_th := pad.read_drive_inputs()
@@ -242,19 +246,6 @@ func _physics_process(_delta: float) -> bool:
 			pad.test_logical_override = {}
 			pad.poll_frame(0.016, false, false)
 
-			# Test capture_binding_from_event (DirectInput button + full-range trigger axis)
-			var jb := InputEventJoypadButton.new()
-			jb.button_index = 2 as JoyButton
-			jb.pressed = true
-			var cap_btn := GamepadController.capture_binding_from_event(jb, {})
-			if str(cap_btn.get("type", "")) != "button" or int(cap_btn.get("index", -1)) != 2:
-				_fail("capture_binding_from_event button failed: %s" % str(cap_btn))
-			var jm := InputEventJoypadMotion.new()
-			jm.axis = 4 as JoyAxis
-			jm.axis_value = 0.90
-			var cap_trig := GamepadController.capture_binding_from_event(jm, {4: -1.0})
-			if str(cap_trig.get("type", "")) != "axis_full" or int(cap_trig.get("axis", -1)) != 4:
-				_fail("capture_binding_from_event full-range trigger failed: %s" % str(cap_trig))
 
 			# Test custom button map save/load round-trip (uses temp path, never touches user map)
 			var test_map_path := "user://test_ps3_map.json"
@@ -271,7 +262,7 @@ func _physics_process(_delta: float) -> bool:
 			if reloaded_cross.is_empty() or int((reloaded_cross[0] as Dictionary).get("index", -1)) != 14:
 				_fail("Reloaded custom PS3 map mismatch: %s" % str(reloaded_cross))
 			pad.reset_to_auto_map(test_map_path)
-			print("[GT6 PS3] layout='%s' curve=(%.2f, %.2f, %.2f, %.2f) look_back=ok high_beam=ok select_tap_hold=ok map_io=ok" % [lay0, c_dead, c_mid, c_pos, c_neg])
+			print("[GT6 PS3] layout='%s' curve=(%.2f, %.2f, %.2f, %.2f) look_back=ok high_beam=ok select_tap_hold=ok map_io=ok" % [lay1, c_dead, c_mid, c_pos, c_neg])
 
 			# Stage 4: GT6 Square brake at rest must NOT auto-reverse on gamepad
 			var start_pose := w.get_ss1_start_pose()
@@ -312,7 +303,7 @@ func _physics_process(_delta: float) -> bool:
 			_gm.gamepad.poll_frame(0.016, false, false)
 
 			# Check built-in CloudUpdater manifest & ZIP extraction
-			if _gm.updater == null or _gm.updater.local_build != 4 or _gm.updater.local_version != "v0.4":
+			if _gm.updater == null or _gm.updater.local_build != 5 or _gm.updater.local_version != "v0.5":
 				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
 					_gm.updater.local_build if _gm.updater else -1,
 					_gm.updater.local_version if _gm.updater else "null"
@@ -369,6 +360,101 @@ func _physics_process(_delta: float) -> bool:
 				quit(0)
 			return true
 	return false
+
+
+func _check_your_layout(pad: GamepadController) -> void:
+	pad.test_logical_override = {"r2": 0.75, "l2": 0.25, "square": 1.0, "rstick_left": 1.0}
+	pad.poll_frame(0.016, false, false)
+	var drive := pad.read_drive_inputs()
+	if drive["throttle"] != 0.75 or drive["brake"] != 0.25 or not drive["handbrake"]:
+		_fail("R2/L2/Square inputs incorrect: %s" % drive)
+	if drive["steer"] != 1.0 or not drive["is_analog_steer"] or pad.camera_orbit != Vector2.ZERO:
+		_fail("Right stick should steer independently of camera")
+	pad.test_logical_override = {"steer_right": 0.575, "lstick_up": 1.0}
+	_gm._process(0.016)
+	var cam := _gm.cam
+	if not cam.orbit_input.is_equal_approx(Vector2(0.5, 1.0)) or pad.read_drive_inputs()["steer"] != 0.0:
+		_fail("Left stick should move only the camera")
+	var orbit := cam.orbit_input
+	for mode in range(4):
+		cam.mode = mode
+		cam.orbit_input = Vector2.ZERO
+		cam.snap_to_target()
+		var center := cam.global_transform
+		cam.orbit_input = orbit
+		cam._update_follow(0.2)
+		if mode < 2 and cam.global_position.distance_to(center.origin) < 2.0:
+			_fail("Chase camera did not orbit in mode %d" % mode)
+		if mode >= 2 and (not cam.global_position.is_equal_approx(center.origin) or cam.global_basis.z.dot(center.basis.z) > 0.2):
+			_fail("Onboard camera did not rotate in place in mode %d" % mode)
+		cam.orbit_input = Vector2.ZERO
+		for frame in range(120):
+			cam._update_follow(1.0 / 60.0)
+		if not cam.global_transform.is_equal_approx(center):
+			_fail("Camera did not recenter in mode %d" % mode)
+	cam.mode = 0
+	cam.snap_to_target()
+	pad.poll_frame(0.016, true, true)
+	if pad.camera_orbit != Vector2.ZERO or not pad.menu_blocking_drive:
+		_fail("Setup must block driving and orbit")
+	pad.test_logical_override = {"steer_left": 0.14, "lstick_down": 0.14, "rstick_right": 1.0}
+	pad.poll_frame(0.016, false, false)
+	if pad.camera_orbit != Vector2.ZERO or pad.read_drive_inputs()["steer"] != -1.0:
+		_fail("Camera deadzone or right steering failed")
+	pad.test_logical_override = {}
+	pad.poll_frame(0.016, false, false)
+	print("[Your Layout] pedals, handbrake, steering, all four camera modes and recentering OK")
+
+
+func _check_mapper(pad: GamepadController) -> void:
+	var wizard := _gm.menu
+	if pad._full_axis_strength(5, 0.0, -1.0) != 0.0 or pad._full_axis_strength(5, -1.0, -1.0) != 0.0:
+		_fail("Uninitialized or resting trigger generated throttle")
+	if pad._full_axis_strength(5, 0.0, -1.0) != 0.5 or pad._full_axis_strength(4, -1.0, 1.0) != 1.0:
+		_fail("Full-range pedal pressure incorrect after initialization")
+	pad.active_device = 0
+	pad.has_custom_map = true
+	_gm._maybe_auto_calibrate()
+	if wizard.is_open():
+		_fail("Saved maps should suppress automatic setup")
+	pad.has_custom_map = false
+	_gm._maybe_auto_calibrate()
+	if not wizard.is_open() or not wizard.is_calibrating() or MenuOverlay.WIZARD_STEPS.size() != 19:
+		_fail("Missing first-connect setup")
+	var trigger := MenuOverlay.AxisHold.new(-1.0)
+	if not trigger.sample(4, -1.0, 0.5, true).is_empty() or not trigger.sample(4, 0.95, 0.2, true).is_empty():
+		_fail("Captured resting or briefly pressed trigger")
+	var full := trigger.sample(4, 0.95, 0.06, true)
+	if full.get("type") != "axis_full" or full.get("rest") != -1.0:
+		_fail("Full-range trigger capture failed")
+	var centered := MenuOverlay.AxisHold.new(0.0)
+	var half := centered.sample(5, 0.95, 0.31, true)
+	wizard._capture(half)
+	if half.get("type") != "axis" or not wizard._axis_released(-1.0) or wizard._held_binding != {"type":"axis_full", "axis":5, "rest":-1.0}:
+		_fail("Failed to detect trigger with delayed rest reading")
+	var stick := MenuOverlay.AxisHold.new(0.0)
+	stick.sample(4, 1.0, 0.15, false)
+	if not stick.sample(4, -1.0, 0.2, false).is_empty():
+		_fail("Opposite stick directions should not share hold time")
+	var left := stick.sample(4, -1.0, 0.11, false)
+	var right := {"type": "axis", "axis": 4, "dir": 1.0}
+	if not GamepadController.bindings_conflict(left, full) or GamepadController.bindings_conflict(left, right):
+		_fail("Axis conflict detection failed")
+	wizard._draft_map = GamepadController.build_sdl_default_map()
+	wizard._assign_step(MenuOverlay.WIZARD_STEPS[10], left)
+	var mapped := wizard._draft_map
+	if mapped["rstick_right"] != [right] or mapped["l2"] != [{"type":"button", "index":15}]:
+		_fail("Opposite stick binding or conflict cleanup failed")
+	wizard._assign_binding("square", {"type":"button", "index":0})
+	if not mapped["cross"].is_empty():
+		_fail("Button remap left a duplicate binding")
+	wizard._cancel_wizard()
+	wizard.toggle_pause()
+	_gm._maybe_auto_calibrate()
+	if wizard.is_open():
+		_fail("Auto setup reopened in the same session")
+	pad.active_device = -1
+	print("[Mapper] first connect, holds, trigger ranges, opposite axes and deduplication OK")
 
 
 func _check_mesh_normals(mesh: Mesh, label: String) -> void:

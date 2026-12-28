@@ -99,6 +99,7 @@ var camera_orbit: Vector2 = Vector2.ZERO
 var test_logical_override: Dictionary = {}
 
 var _button_map: Dictionary = {}
+var _initialized_full_axes: Dictionary = {}
 var _curr_logical: Dictionary = {}
 var _prev_logical: Dictionary = {}
 var _is_vibrating: bool = false
@@ -134,6 +135,8 @@ func _reset_logical_state() -> void:
 
 
 func _on_joy_connection_changed(device: int, connected: bool) -> void:
+	if device == active_device or active_device < 0:
+		_initialized_full_axes.clear()
 	if connected:
 		if active_device < 0:
 			active_device = device
@@ -399,20 +402,6 @@ func sample_rest_axes() -> Dictionary:
 	return rest
 
 
-static func capture_binding_from_event(ev: InputEvent, rest_axes: Dictionary) -> Dictionary:
-	if ev is InputEventJoypadButton:
-		var jb: InputEventJoypadButton = ev as InputEventJoypadButton
-		if jb.pressed:
-			return {"type": "button", "index": int(jb.button_index)}
-	elif ev is InputEventJoypadMotion:
-		var jm: InputEventJoypadMotion = ev as InputEventJoypadMotion
-		var ax_id: int = int(jm.axis)
-		var rest: float = float(rest_axes.get(ax_id, 0.0))
-		if absf(rest) > 0.55 and absf(jm.axis_value - rest) > 0.65:
-			return {"type": "axis_full", "axis": ax_id, "rest": -1.0 if rest < 0.0 else 1.0}
-		elif absf(rest) <= 0.45 and absf(jm.axis_value) > 0.62:
-			return {"type": "axis", "axis": ax_id, "dir": 1.0 if jm.axis_value > 0.0 else -1.0}
-	return {}
 
 
 static func format_binding(b: Dictionary) -> String:
@@ -442,6 +431,16 @@ static func _deadzone_linear(raw: float, dz: float) -> float:
 	if mag <= dz:
 		return 0.0
 	return signf(raw) * clampf((mag - dz) / maxf(0.001, 1.0 - dz), 0.0, 1.0)
+
+
+func _full_axis_strength(axis: int, value: float, rest: float) -> float:
+	# Some Windows drivers report zero before the first sample. That is half
+	# throttle on a -1..1 axis, so wait until the driver reports a real value.
+	if not _initialized_full_axes.has(axis):
+		if is_zero_approx(value):
+			return 0.0
+		_initialized_full_axes[axis] = true
+	return clampf((1.0 - signf(rest) * value) * 0.5, 0.0, 1.0)
 
 
 func _read_logical_raw(key: String, dev: int) -> float:
@@ -476,10 +475,7 @@ func _read_logical_raw(key: String, dev: int) -> float:
 			var rest_val: float = float(d.get("rest", -1.0))
 			if aidx2 >= 0:
 				var av2: float = Input.get_joy_axis(dev, aidx2 as JoyAxis)
-				var norm: float = (av2 + 1.0) * 0.5 if rest_val <= 0.0 else (1.0 - av2) * 0.5
-				norm = clampf(norm, 0.0, 1.0)
-				if norm > best:
-					best = norm
+				best = maxf(best, _full_axis_strength(aidx2, av2, rest_val))
 	return best
 
 
@@ -557,7 +553,7 @@ func poll_frame(delta: float, menu_open: bool, wizard_capturing: bool) -> void:
 		menu_back = is_logical_just_pressed("circle")
 		return
 
-	# Select: short tap (< 0.45s) = Change Camera View; hold (>= 0.50s) = Reset Car to Road
+	# Select: release before 0.50s to change view, hold to reset the car
 	var sel_down: bool = is_logical_pressed("select")
 	if sel_down:
 		_select_was_down = true
@@ -566,7 +562,7 @@ func poll_frame(delta: float, menu_open: bool, wizard_capturing: bool) -> void:
 			just_reset_car = true
 			_select_reset_fired = true
 	else:
-		if _select_was_down and not _select_reset_fired and _select_hold_sec < 0.45:
+		if _select_was_down and not _select_reset_fired:
 			just_camera_next = true
 		_select_was_down = false
 		_select_hold_sec = 0.0

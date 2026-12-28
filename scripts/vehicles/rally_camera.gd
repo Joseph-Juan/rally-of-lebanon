@@ -11,6 +11,8 @@ const MODE_NAMES := ["Chase", "Close Chase", "Hood", "Bumper"]
 
 var target: RallyVehicle
 var mode: int = 0
+var look_back: bool = false
+var _was_look_back: bool = false
 var _smooth_pos: Vector3 = Vector3.ZERO
 var _smooth_look: Vector3 = Vector3.ZERO
 var _initialized: bool = false
@@ -64,6 +66,10 @@ func _update_follow(delta: float) -> void:
 	else:
 		flat_fwd = flat_fwd.normalized()
 
+	if look_back != _was_look_back:
+		_initialized = false
+		_was_look_back = look_back
+
 	var spd_t := clampf(target.speed_kmh / 180.0, 0.0, 1.0)
 	# Subtle gravel/shoulder rumble shake
 	var shake_target := 0.0
@@ -75,6 +81,22 @@ func _update_follow(delta: float) -> void:
 		cos(Time.get_ticks_msec() * 0.073) * _shake,
 		0.0
 	)
+
+	if look_back:
+		if mode == 2 or mode == 3:
+			global_position = target.global_transform * Vector3(0.0, 1.15, 2.22) + jitter * 0.35
+			var rear_look: Vector3 = target.global_transform * Vector3(0.0, 1.02, 20.0)
+			look_at(rear_look, Vector3.UP)
+			fov = 72.0 + spd_t * 8.0
+		else:
+			var dist_lb: float = 6.6 if mode == 0 else 4.9
+			var height_lb: float = (2.55 if mode == 0 else 1.88) * 0.90
+			var desired_lb_pos: Vector3 = car_pos + flat_fwd * dist_lb + Vector3(0.0, height_lb, 0.0)
+			var desired_lb_look: Vector3 = car_pos - flat_fwd * 6.0 + Vector3(0.0, 1.05, 0.0)
+			global_position = desired_lb_pos + jitter
+			look_at(desired_lb_look, Vector3.UP)
+			fov = (64.0 if mode == 0 else 68.0) + spd_t * 10.0
+		return
 
 	if mode == 2:
 		# Hood / Onboard view

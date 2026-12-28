@@ -1,40 +1,120 @@
 class_name GamepadController
 extends Node
 
-## Native PlayStation 3 (DualShock 3) & generic gamepad support:
-##   - Supports both PS3 Triggers (R2/L2 analog gas/brake) and PS3 Classic (× / □ gas/brake)
-##   - Progressive analog Left Stick steering curve with deadzone (precise on narrow Zan tarmac)
-##   - D-pad steering fallback
-##   - Rally force-feedback rumble (slip scrub, shoulder, gravel, impacts, anti-lag pops)
-##   - Hot-plug detection with status signal for HUD toasts
+## Gran Turismo 6 PS3 (DualShock 3) controller layer with universal Windows DirectInput support:
+##   - Logical PS3 hardware abstraction (SDL/XInput, DirectInput 12-button PS USB, raw SIXAXIS 17-button)
+##   - Custom remapping saved persistently to user://ps3_button_map.json via the in-game 15s wizard
+##   - Three authentic Gran Turismo 6 presets (GT6 Default ×/□ Gas/Brake active out of the box)
+##   - Tap Select = Change Camera View, Hold Select (0.5s) = Reset Car to Road
+##   - Progressive analog Left Stick steering curve + D-pad steering + DualShock 3 rumble
 
-signal controller_status_changed(connected: bool, dev_name: String)
+signal controller_status_changed(connected: bool, dev_name: String, profile_name: String)
 
-enum Layout { PS3_TRIGGERS, PS3_CLASSIC }
-const LAYOUT_NAMES := ["PS3 Triggers (R2/L2)", "PS3 Classic (× / □)"]
+enum Layout { GT6_DEFAULT, GT6_TRIGGERS, GT6_BUMPERS }
+const LAYOUT_NAMES: Array[String] = [
+	"GT6 Default (×/□ Gas/Brake)",
+	"GT6 Triggers (R2/L2 + ×/□ Shift)",
+	"GT6 Triggers (R2/L2 + L1/R1 Shift)",
+]
 
-var layout: Layout = Layout.PS3_TRIGGERS
+const MAP_SAVE_PATH := "user://ps3_button_map.json"
+const PREFS_SAVE_PATH := "user://controller_prefs.json"
+
+const LOGICAL_KEYS: Array[String] = [
+	"cross", "square", "circle", "triangle",
+	"l1", "r1", "l2", "r2",
+	"select", "start", "l3", "r3",
+	"dpad_up", "dpad_down", "dpad_left", "dpad_right",
+	"steer_left", "steer_right", "rstick_up", "rstick_down",
+]
+
+const LOGICAL_LABELS: Dictionary = {
+	"cross": "× Cross",
+	"square": "□ Square",
+	"circle": "○ Circle",
+	"triangle": "△ Triangle",
+	"l1": "L1",
+	"r1": "R1",
+	"l2": "L2",
+	"r2": "R2",
+	"select": "Select",
+	"start": "Start",
+	"l3": "L3",
+	"r3": "R3",
+	"dpad_up": "D-Pad Up",
+	"dpad_down": "D-Pad Down",
+	"dpad_left": "D-Pad Left",
+	"dpad_right": "D-Pad Right",
+	"steer_left": "L-Stick Left",
+	"steer_right": "L-Stick Right",
+	"rstick_up": "R-Stick Up",
+	"rstick_down": "R-Stick Down",
+}
+
+var layout: Layout = Layout.GT6_DEFAULT
 var vibration_enabled: bool = true
 var steer_deadzone: float = 0.10
 
 var active_device: int = -1
 var device_name: String = ""
+var profile_name: String = "Auto (SDL)"
+var has_custom_map: bool = false
 var using_gamepad: bool = false
+var menu_blocking_drive: bool = false
+var last_detected_label: String = "None"
 
+# Per-frame polled edge/held GT6 actions
+var just_shift_up: bool = false
+var just_shift_down: bool = false
+var look_back_held: bool = false
+var just_camera_next: bool = false
+var just_reset_car: bool = false
+var just_toggle_headlights: bool = false
+var just_toggle_mute: bool = false
+var just_cycle_time: bool = false
+var just_pause: bool = false
+var menu_up: bool = false
+var menu_down: bool = false
+var menu_accept: bool = false
+var menu_back: bool = false
+
+# Deterministic logical override hook for automated verification tests (e.g., {"cross": 1.0})
+var test_logical_override: Dictionary = {}
+
+var _button_map: Dictionary = {}
+var _curr_logical: Dictionary = {}
+var _prev_logical: Dictionary = {}
 var _is_vibrating: bool = false
+var _select_was_down: bool = false
+var _select_hold_sec: float = 0.0
+var _select_reset_fired: bool = false
+var _menu_nav_cooldown: float = 0.0
 
 
 func _ready() -> void:
+	_button_map = build_sdl_default_map()
+	_reset_logical_state()
+	_load_prefs()
+	if load_custom_map(MAP_SAVE_PATH):
+		profile_name = "Custom Map"
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
-	var connected := Input.get_connected_joypads()
+	var connected: PackedInt32Array = Input.get_connected_joypads()
 	if not connected.is_empty():
 		active_device = connected[0]
 		device_name = Input.get_joy_name(active_device)
 		using_gamepad = true
+		if not has_custom_map:
+			_apply_auto_profile_for_device(active_device)
 
 
 func _exit_tree() -> void:
 	stop_vibration()
+
+
+func _reset_logical_state() -> void:
+	for k in LOGICAL_KEYS:
+		_curr_logical[k] = 0.0
+		_prev_logical[k] = 0.0
 
 
 func _on_joy_connection_changed(device: int, connected: bool) -> void:
@@ -42,24 +122,126 @@ func _on_joy_connection_changed(device: int, connected: bool) -> void:
 		if active_device < 0:
 			active_device = device
 			device_name = Input.get_joy_name(device)
+			if not has_custom_map:
+				_apply_auto_profile_for_device(device)
 		using_gamepad = true
-		controller_status_changed.emit(true, Input.get_joy_name(device))
+		var emit_name: String = Input.get_joy_name(device)
+		controller_status_changed.emit(true, emit_name, profile_name)
 	else:
 		if device == active_device:
 			stop_vibration()
-			var remaining := Input.get_connected_joypads()
+			var remaining: PackedInt32Array = Input.get_connected_joypads()
 			if not remaining.is_empty():
 				active_device = remaining[0]
 				device_name = Input.get_joy_name(active_device)
+				if not has_custom_map:
+					_apply_auto_profile_for_device(active_device)
 			else:
 				active_device = -1
 				device_name = ""
 				using_gamepad = false
-		controller_status_changed.emit(false, device_name)
+		controller_status_changed.emit(false, device_name, profile_name)
+
+
+func _apply_auto_profile_for_device(dev: int) -> void:
+	var lower_name: String = Input.get_joy_name(dev).to_lower()
+	if Input.is_joy_known(dev):
+		_button_map = build_sdl_default_map()
+		profile_name = "Auto (SDL / XInput)"
+	elif lower_name.contains("sixaxis") or lower_name.contains("playstation(r)3"):
+		_button_map = build_sixaxis_raw_map()
+		profile_name = "Auto (SIXAXIS HID)"
+	else:
+		_button_map = build_directinput_ps3_map()
+		profile_name = "Auto (DirectInput PS3)"
+
+
+static func build_sdl_default_map() -> Dictionary:
+	return {
+		"cross": [_btn(0)],
+		"circle": [_btn(1)],
+		"square": [_btn(2)],
+		"triangle": [_btn(3)],
+		"select": [_btn(4)],
+		"start": [_btn(6)],
+		"l3": [_btn(7)],
+		"r3": [_btn(8)],
+		"l1": [_btn(9)],
+		"r1": [_btn(10)],
+		"dpad_up": [_btn(11)],
+		"dpad_down": [_btn(12)],
+		"dpad_left": [_btn(13)],
+		"dpad_right": [_btn(14)],
+		"l2": [_ax(4, 1.0), _btn(15)],
+		"r2": [_ax(5, 1.0), _btn(16)],
+		"steer_left": [_ax(0, -1.0)],
+		"steer_right": [_ax(0, 1.0)],
+		"rstick_up": [_ax(3, -1.0)],
+		"rstick_down": [_ax(3, 1.0)],
+	}
+
+
+static func build_directinput_ps3_map() -> Dictionary:
+	return {
+		"triangle": [_btn(0)],
+		"circle": [_btn(1)],
+		"cross": [_btn(2)],
+		"square": [_btn(3)],
+		"l2": [_btn(4)],
+		"r2": [_btn(5)],
+		"l1": [_btn(6)],
+		"r1": [_btn(7)],
+		"select": [_btn(8)],
+		"start": [_btn(9)],
+		"l3": [_btn(10)],
+		"r3": [_btn(11)],
+		"dpad_up": [_ax(7, -1.0)],
+		"dpad_down": [_ax(7, 1.0)],
+		"dpad_left": [_ax(6, -1.0)],
+		"dpad_right": [_ax(6, 1.0)],
+		"steer_left": [_ax(0, -1.0)],
+		"steer_right": [_ax(0, 1.0)],
+		"rstick_up": [_ax(3, -1.0)],
+		"rstick_down": [_ax(3, 1.0)],
+	}
+
+
+static func build_sixaxis_raw_map() -> Dictionary:
+	return {
+		"select": [_btn(0)],
+		"l3": [_btn(1)],
+		"r3": [_btn(2)],
+		"start": [_btn(3)],
+		"dpad_up": [_btn(4)],
+		"dpad_right": [_btn(5)],
+		"dpad_down": [_btn(6)],
+		"dpad_left": [_btn(7)],
+		"l2": [_btn(8), _ax(4, 1.0)],
+		"r2": [_btn(9), _ax(5, 1.0)],
+		"l1": [_btn(10)],
+		"r1": [_btn(11)],
+		"triangle": [_btn(12)],
+		"circle": [_btn(13)],
+		"cross": [_btn(14)],
+		"square": [_btn(15)],
+		"steer_left": [_ax(0, -1.0)],
+		"steer_right": [_ax(0, 1.0)],
+		"rstick_up": [_ax(3, -1.0)],
+		"rstick_down": [_ax(3, 1.0)],
+	}
+
+
+static func _btn(idx: int) -> Dictionary:
+	return {"type": "button", "index": idx}
+
+
+static func _ax(axis_idx: int, dir_sign: float) -> Dictionary:
+	return {"type": "axis", "axis": axis_idx, "dir": dir_sign}
 
 
 func cycle_layout() -> String:
 	layout = ((int(layout) + 1) % LAYOUT_NAMES.size()) as Layout
+	_save_prefs()
 	return LAYOUT_NAMES[layout]
 
 
@@ -71,6 +253,7 @@ func toggle_vibration() -> bool:
 	vibration_enabled = not vibration_enabled
 	if not vibration_enabled:
 		stop_vibration()
+	_save_prefs()
 	return vibration_enabled
 
 
@@ -78,74 +261,363 @@ func is_connected_pad() -> bool:
 	return active_device >= 0
 
 
+func is_known_device() -> bool:
+	if active_device < 0:
+		return false
+	return Input.is_joy_known(active_device)
+
+
+func get_map_copy() -> Dictionary:
+	return _button_map.duplicate(true)
+
+
+func apply_custom_map(new_map: Dictionary, save_to_disk: bool = true) -> void:
+	var merged: Dictionary = build_sdl_default_map()
+	for k in new_map.keys():
+		var key_s: String = str(k)
+		if merged.has(key_s) and new_map[k] is Array:
+			merged[key_s] = (new_map[k] as Array).duplicate(true)
+	_button_map = merged
+	has_custom_map = true
+	profile_name = "Custom Map"
+	if save_to_disk:
+		save_custom_map(MAP_SAVE_PATH)
+
+
+func save_custom_map(custom_path: String = MAP_SAVE_PATH) -> bool:
+	var f: FileAccess = FileAccess.open(custom_path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(_button_map, "\t"))
+	f.close()
+	return true
+
+
+func load_custom_map(custom_path: String = MAP_SAVE_PATH) -> bool:
+	if not FileAccess.file_exists(custom_path):
+		return false
+	var f: FileAccess = FileAccess.open(custom_path, FileAccess.READ)
+	if f == null:
+		return false
+	var raw_text: String = f.get_as_text()
+	f.close()
+	var parsed: Variant = JSON.parse_string(raw_text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return false
+	var parsed_dict: Dictionary = parsed as Dictionary
+	var cleaned: Dictionary = build_sdl_default_map()
+	for k in LOGICAL_KEYS:
+		if parsed_dict.has(k) and parsed_dict[k] is Array:
+			var arr: Array = parsed_dict[k] as Array
+			var valid_list: Array = []
+			for item in arr:
+				if item is Dictionary:
+					var d: Dictionary = item as Dictionary
+					var t: String = str(d.get("type", ""))
+					if t == "button" or t == "axis" or t == "axis_full":
+						valid_list.append(d.duplicate())
+			if not valid_list.is_empty():
+				cleaned[k] = valid_list
+	_button_map = cleaned
+	has_custom_map = true
+	profile_name = "Custom Map"
+	return true
+
+
+func reset_to_auto_map(custom_path: String = MAP_SAVE_PATH) -> void:
+	has_custom_map = false
+	if FileAccess.file_exists(custom_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(custom_path))
+	if active_device >= 0:
+		_apply_auto_profile_for_device(active_device)
+	else:
+		_button_map = build_sdl_default_map()
+		profile_name = "Auto (SDL)"
+
+
+func sample_rest_axes() -> Dictionary:
+	var rest: Dictionary = {}
+	var pads: PackedInt32Array = Input.get_connected_joypads()
+	if pads.is_empty():
+		return rest
+	var dev: int = active_device if (active_device >= 0 and pads.has(active_device)) else pads[0]
+	for ax in range(8):
+		rest[ax] = Input.get_joy_axis(dev, ax as JoyAxis)
+	return rest
+
+
+static func capture_binding_from_event(ev: InputEvent, rest_axes: Dictionary) -> Dictionary:
+	if ev is InputEventJoypadButton:
+		var jb: InputEventJoypadButton = ev as InputEventJoypadButton
+		if jb.pressed:
+			return {"type": "button", "index": int(jb.button_index)}
+	elif ev is InputEventJoypadMotion:
+		var jm: InputEventJoypadMotion = ev as InputEventJoypadMotion
+		var ax_id: int = int(jm.axis)
+		var rest: float = float(rest_axes.get(ax_id, 0.0))
+		if absf(rest) > 0.55 and absf(jm.axis_value - rest) > 0.65:
+			return {"type": "axis_full", "axis": ax_id, "rest": -1.0 if rest < 0.0 else 1.0}
+		elif absf(rest) <= 0.45 and absf(jm.axis_value) > 0.62:
+			return {"type": "axis", "axis": ax_id, "dir": 1.0 if jm.axis_value > 0.0 else -1.0}
+	return {}
+
+
+static func format_binding(b: Dictionary) -> String:
+	var t: String = str(b.get("type", ""))
+	if t == "button":
+		return "Btn %d" % int(b.get("index", 0))
+	elif t == "axis_full":
+		return "Trigger Axis %d" % int(b.get("axis", 0))
+	elif t == "axis":
+		var dir_s: String = "+" if float(b.get("dir", 1.0)) >= 0.0 else "-"
+		return "Axis %d %s" % [int(b.get("axis", 0)), dir_s]
+	return "?"
+
+
 ## Smooth progressive steering curve for DualShock 3 Left Stick:
 ## returns 0 inside deadzone, rescales [deadzone..1] -> [0..1], applies ^1.4 for fine center control.
 static func apply_analog_steer_curve(raw: float, deadzone: float = 0.10) -> float:
-	var mag := absf(raw)
+	var mag: float = absf(raw)
 	if mag <= deadzone:
 		return 0.0
-	var scaled := clampf((mag - deadzone) / maxf(0.001, 1.0 - deadzone), 0.0, 1.0)
+	var scaled: float = clampf((mag - deadzone) / maxf(0.001, 1.0 - deadzone), 0.0, 1.0)
 	return signf(raw) * pow(scaled, 1.4)
+
+
+func _read_logical_raw(key: String, dev: int) -> float:
+	if test_logical_override.has(key):
+		return clampf(float(test_logical_override[key]), 0.0, 1.0)
+	if dev < 0:
+		return 0.0
+	var bindings_var: Variant = _button_map.get(key, [])
+	if not (bindings_var is Array):
+		return 0.0
+	var bindings: Array = bindings_var as Array
+	var best: float = 0.0
+	for item in bindings:
+		if not (item is Dictionary):
+			continue
+		var d: Dictionary = item as Dictionary
+		var t: String = str(d.get("type", ""))
+		if t == "button":
+			var bidx: int = int(d.get("index", -1))
+			if bidx >= 0 and Input.is_joy_button_pressed(dev, bidx as JoyButton):
+				best = 1.0
+		elif t == "axis":
+			var aidx: int = int(d.get("axis", -1))
+			var dir_sign: float = float(d.get("dir", 1.0))
+			if aidx >= 0:
+				var av: float = Input.get_joy_axis(dev, aidx as JoyAxis)
+				var mag: float = clampf(av * dir_sign, 0.0, 1.0)
+				if mag > best:
+					best = mag
+		elif t == "axis_full":
+			var aidx2: int = int(d.get("axis", -1))
+			var rest_val: float = float(d.get("rest", -1.0))
+			if aidx2 >= 0:
+				var av2: float = Input.get_joy_axis(dev, aidx2 as JoyAxis)
+				var norm: float = (av2 + 1.0) * 0.5 if rest_val <= 0.0 else (1.0 - av2) * 0.5
+				norm = clampf(norm, 0.0, 1.0)
+				if norm > best:
+					best = norm
+	return best
+
+
+func poll_frame(delta: float, menu_open: bool, wizard_capturing: bool) -> void:
+	menu_blocking_drive = menu_open or wizard_capturing
+
+	var pads: PackedInt32Array = Input.get_connected_joypads()
+	var dev: int = -1
+	if not pads.is_empty():
+		dev = active_device if (active_device >= 0 and pads.has(active_device)) else pads[0]
+		if active_device != dev:
+			active_device = dev
+			device_name = Input.get_joy_name(dev)
+			if not has_custom_map:
+				_apply_auto_profile_for_device(dev)
+
+	var any_override_active: bool = false
+	for k in LOGICAL_KEYS:
+		_prev_logical[k] = float(_curr_logical.get(k, 0.0))
+		var v: float = _read_logical_raw(k, dev)
+		_curr_logical[k] = v
+		if test_logical_override.has(k) and v > 0.08:
+			any_override_active = true
+		if v > 0.35 and (v >= 0.85 or float(_prev_logical[k]) <= 0.35):
+			var label: String = str(LOGICAL_LABELS.get(k, k))
+			if k == "l2" or k == "r2" or k == "steer_left" or k == "steer_right" or k == "rstick_up" or k == "rstick_down":
+				last_detected_label = "%s (%.2f)" % [label, v]
+			else:
+				last_detected_label = label
+
+	if any_override_active:
+		using_gamepad = true
+
+	# Clear per-frame edge actions
+	just_shift_up = false
+	just_shift_down = false
+	look_back_held = false
+	just_camera_next = false
+	just_reset_car = false
+	just_toggle_headlights = false
+	just_toggle_mute = false
+	just_cycle_time = false
+	just_pause = false
+	menu_up = false
+	menu_down = false
+	menu_accept = false
+	menu_back = false
+
+	if wizard_capturing:
+		_select_was_down = false
+		_select_hold_sec = 0.0
+		_select_reset_fired = false
+		return
+
+	just_pause = is_logical_just_pressed("start")
+
+	if menu_open:
+		_select_was_down = false
+		_select_hold_sec = 0.0
+		_select_reset_fired = false
+		if _menu_nav_cooldown > 0.0:
+			_menu_nav_cooldown -= delta
+		var up_held: bool = is_logical_pressed("dpad_up") or get_logical_strength("rstick_up") > 0.65
+		var dn_held: bool = is_logical_pressed("dpad_down") or get_logical_strength("rstick_down") > 0.65
+		if is_logical_just_pressed("dpad_up") or (up_held and _menu_nav_cooldown <= 0.0):
+			menu_up = true
+			_menu_nav_cooldown = 0.22
+		elif is_logical_just_pressed("dpad_down") or (dn_held and _menu_nav_cooldown <= 0.0):
+			menu_down = true
+			_menu_nav_cooldown = 0.22
+		elif not up_held and not dn_held:
+			_menu_nav_cooldown = 0.0
+		menu_accept = is_logical_just_pressed("cross")
+		menu_back = is_logical_just_pressed("circle")
+		return
+
+	# Select: short tap (< 0.45s) = Change Camera View; hold (>= 0.50s) = Reset Car to Road
+	var sel_down: bool = is_logical_pressed("select")
+	if sel_down:
+		_select_was_down = true
+		_select_hold_sec += delta
+		if _select_hold_sec >= 0.50 and not _select_reset_fired:
+			just_reset_car = true
+			_select_reset_fired = true
+	else:
+		if _select_was_down and not _select_reset_fired and _select_hold_sec < 0.45:
+			just_camera_next = true
+		_select_was_down = false
+		_select_hold_sec = 0.0
+		_select_reset_fired = false
+
+	# Layout-specific Gran Turismo 6 action bindings
+	if layout == Layout.GT6_DEFAULT:
+		just_shift_up = is_logical_just_pressed("r2")
+		just_shift_down = is_logical_just_pressed("l2")
+		look_back_held = is_logical_pressed("l1")
+		just_toggle_headlights = is_logical_just_pressed("r1")
+		just_toggle_mute = is_logical_just_pressed("l3")
+		just_cycle_time = is_logical_just_pressed("r3")
+	elif layout == Layout.GT6_TRIGGERS:
+		just_shift_up = is_logical_just_pressed("cross")
+		just_shift_down = is_logical_just_pressed("square")
+		look_back_held = is_logical_pressed("l1")
+		just_toggle_headlights = is_logical_just_pressed("r1")
+		just_toggle_mute = is_logical_just_pressed("l3")
+		just_cycle_time = is_logical_just_pressed("r3")
+	elif layout == Layout.GT6_BUMPERS:
+		just_shift_up = is_logical_just_pressed("r1")
+		just_shift_down = is_logical_just_pressed("l1")
+		look_back_held = is_logical_pressed("r3")
+		just_toggle_headlights = is_logical_just_pressed("l3")
+		just_toggle_mute = is_logical_just_pressed("dpad_down")
+		just_cycle_time = is_logical_just_pressed("dpad_up")
+
+
+func get_logical_strength(key: String) -> float:
+	if test_logical_override.has(key):
+		return clampf(float(test_logical_override[key]), 0.0, 1.0)
+	return float(_curr_logical.get(key, 0.0))
+
+
+func is_logical_pressed(key: String) -> bool:
+	return get_logical_strength(key) >= 0.5
+
+
+func is_logical_just_pressed(key: String) -> bool:
+	var curr: float = float(_curr_logical.get(key, 0.0))
+	var prev: float = float(_prev_logical.get(key, 0.0))
+	return curr >= 0.5 and prev < 0.5
 
 
 func read_drive_inputs() -> Dictionary:
 	# Keyboard base inputs
-	var kb_th := _key_pressed(KEY_W) or _key_pressed(KEY_UP)
-	var kb_br := _key_pressed(KEY_S) or _key_pressed(KEY_DOWN)
-	var kb_l := _key_pressed(KEY_A) or _key_pressed(KEY_LEFT)
-	var kb_r := _key_pressed(KEY_D) or _key_pressed(KEY_RIGHT)
-	var kb_hb := _key_pressed(KEY_SPACE)
+	var kb_th: bool = _key_pressed(KEY_W) or _key_pressed(KEY_UP)
+	var kb_br: bool = _key_pressed(KEY_S) or _key_pressed(KEY_DOWN)
+	var kb_l: bool = _key_pressed(KEY_A) or _key_pressed(KEY_LEFT)
+	var kb_r: bool = _key_pressed(KEY_D) or _key_pressed(KEY_RIGHT)
+	var kb_hb: bool = _key_pressed(KEY_SPACE)
 
-	var throttle := 1.0 if kb_th else 0.0
-	var brake := 1.0 if kb_br else 0.0
-	var steer := (1.0 if kb_l else 0.0) - (1.0 if kb_r else 0.0)
-	var handbrake := kb_hb
-	var is_analog_steer := false
-	var pad_active := false
+	var throttle: float = 1.0 if kb_th else 0.0
+	var brake: float = 1.0 if kb_br else 0.0
+	var steer: float = (1.0 if kb_l else 0.0) - (1.0 if kb_r else 0.0)
+	var handbrake: bool = kb_hb
+	var reverse: bool = false
+	var is_analog_steer: bool = false
+	var pad_active: bool = false
 
-	var pads := Input.get_connected_joypads()
-	if not pads.is_empty():
-		var dev := active_device if (active_device >= 0 and pads.has(active_device)) else pads[0]
-		active_device = dev
+	if not menu_blocking_drive:
+		var has_pad_or_override: bool = (active_device >= 0 or not Input.get_connected_joypads().is_empty() or not test_logical_override.is_empty())
+		if has_pad_or_override:
+			# Left Stick X steering (mapped to +left / -right convention)
+			var raw_left: float = get_logical_strength("steer_left")
+			var raw_right: float = get_logical_strength("steer_right")
+			var raw_axis: float = raw_left - raw_right
+			var curved: float = apply_analog_steer_curve(raw_axis, steer_deadzone)
+			if absf(curved) > 0.0:
+				steer = curved
+				is_analog_steer = true
+				pad_active = true
+			else:
+				var dp_l: bool = is_logical_pressed("dpad_left")
+				var dp_r: bool = is_logical_pressed("dpad_right")
+				if dp_l or dp_r:
+					steer = (1.0 if dp_l else 0.0) - (1.0 if dp_r else 0.0)
+					pad_active = true
 
-		# Analog Left Stick steering (Godot axis 0: -1 left, +1 right -> negate for +left/-right convention)
-		var raw_axis := -Input.get_joy_axis(dev, JOY_AXIS_LEFT_X)
-		var curved := apply_analog_steer_curve(raw_axis, steer_deadzone)
-		if absf(curved) > 0.0:
-			steer = curved
-			is_analog_steer = true
-			pad_active = true
-		else:
-			# D-pad Left/Right steering fallback
-			var dp_l := Input.is_joy_button_pressed(dev, JOY_BUTTON_DPAD_LEFT)
-			var dp_r := Input.is_joy_button_pressed(dev, JOY_BUTTON_DPAD_RIGHT)
-			if dp_l or dp_r:
-				steer = (1.0 if dp_l else 0.0) - (1.0 if dp_r else 0.0)
+			var r_up: float = get_logical_strength("rstick_up")
+			var r_dn: float = get_logical_strength("rstick_down")
+
+			if layout == Layout.GT6_DEFAULT:
+				var p_th: float = maxf(get_logical_strength("cross"), r_up)
+				var p_br: float = maxf(get_logical_strength("square"), r_dn)
+				if p_th > 0.08:
+					throttle = maxf(throttle, p_th)
+					pad_active = true
+				if p_br > 0.08:
+					brake = maxf(brake, p_br)
+					pad_active = true
+			else:
+				# GT6_TRIGGERS & GT6_BUMPERS use analog R2/L2 + optional Right Stick
+				var r2: float = maxf(get_logical_strength("r2"), r_up)
+				var l2: float = maxf(get_logical_strength("l2"), r_dn)
+				if r2 > 0.08:
+					throttle = maxf(throttle, r2)
+					pad_active = true
+				if l2 > 0.08:
+					brake = maxf(brake, l2)
+					pad_active = true
+
+			# GT6 Handbrake on ○ (Circle)
+			if is_logical_pressed("circle"):
+				handbrake = true
 				pad_active = true
 
-		# Analog R2 / L2 triggers (axis 5 / axis 4)
-		var r2 := clampf(Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT), 0.0, 1.0)
-		var l2 := clampf(Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_LEFT), 0.0, 1.0)
-		if r2 > 0.08:
-			throttle = maxf(throttle, r2)
-			pad_active = true
-		if l2 > 0.08:
-			brake = maxf(brake, l2)
-			pad_active = true
-
-		# PS3 Classic layout (× gas / □ brake — Gran Turismo / Colin McRae style)
-		if layout == Layout.PS3_CLASSIC:
-			if Input.is_action_pressed("ps3_classic_throttle"):
-				throttle = maxf(throttle, 1.0)
+			# GT6 Dedicated Reverse on △ (Triangle)
+			if is_logical_pressed("triangle"):
+				reverse = true
 				pad_active = true
-			if Input.is_action_pressed("ps3_classic_brake"):
-				brake = maxf(brake, 1.0)
-				pad_active = true
-
-		# Handbrake on PS3 Circle (○ / JOY_BUTTON_B)
-		if Input.is_joy_button_pressed(dev, JOY_BUTTON_B):
-			handbrake = true
-			pad_active = true
 
 	if pad_active:
 		using_gamepad = true
@@ -157,7 +629,9 @@ func read_drive_inputs() -> Dictionary:
 		"brake": clampf(brake, 0.0, 1.0),
 		"steer": clampf(steer, -1.0, 1.0),
 		"handbrake": handbrake,
+		"reverse": reverse,
 		"is_analog_steer": is_analog_steer,
+		"using_gamepad": using_gamepad,
 	}
 
 
@@ -169,10 +643,9 @@ func update_vibration(vehicle: RallyVehicle, paused: bool) -> void:
 		stop_vibration()
 		return
 
-	var weak := 0.0
-	var strong := 0.0
+	var weak: float = 0.0
+	var strong: float = 0.0
 
-	# High-frequency tarmac slip scrub & shoulder texture
 	if vehicle.speed_kmh > 10.0:
 		if vehicle.primary_surface == "tarmac":
 			if vehicle.avg_slip_ratio > 0.35:
@@ -183,11 +656,9 @@ func update_vibration(vehicle: RallyVehicle, paused: bool) -> void:
 			weak = maxf(weak, 0.24)
 			strong = maxf(strong, 0.42)
 
-	# Heavy impact / hard braking / barrier hit spike
 	if absf(vehicle.longitudinal_g) > 1.8 or absf(vehicle.lateral_g) > 1.8:
 		strong = maxf(strong, 0.75)
 
-	# Subtle exhaust anti-lag pop kick
 	if vehicle.backfire_timer > 0.0:
 		strong = maxf(strong, 0.35)
 
@@ -202,6 +673,33 @@ func stop_vibration() -> void:
 	if _is_vibrating and active_device >= 0:
 		Input.stop_joy_vibration(active_device)
 	_is_vibrating = false
+
+
+func _save_prefs() -> void:
+	var f: FileAccess = FileAccess.open(PREFS_SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify({
+		"layout": int(layout),
+		"vibration_enabled": vibration_enabled,
+	}))
+	f.close()
+
+
+func _load_prefs() -> void:
+	if not FileAccess.file_exists(PREFS_SAVE_PATH):
+		return
+	var f: FileAccess = FileAccess.open(PREFS_SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) == TYPE_DICTIONARY:
+		var d: Dictionary = parsed as Dictionary
+		var lay_i: int = int(d.get("layout", int(Layout.GT6_DEFAULT)))
+		if lay_i >= 0 and lay_i < LAYOUT_NAMES.size():
+			layout = lay_i as Layout
+		vibration_enabled = bool(d.get("vibration_enabled", true))
 
 
 func _key_pressed(k: Key) -> bool:

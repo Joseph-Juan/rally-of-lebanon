@@ -70,9 +70,13 @@ func _ready() -> void:
 	gamepad.name = "GamepadController"
 	add_child(gamepad)
 	vehicle.gamepad = gamepad
-	gamepad.controller_status_changed.connect(func(connected: bool, dev_name: String):
+	gamepad.controller_status_changed.connect(func(connected: bool, dev_name: String, profile_name: String):
 		if connected:
-			_show_toast("Controller Connected: %s (%s)" % [dev_name if dev_name != "" else "PS3 Pad", gamepad.get_layout_name()])
+			var disp: String = dev_name if dev_name != "" else "PS3 Pad"
+			if not gamepad.is_known_device() and not gamepad.has_custom_map:
+				_show_toast("PS3 Pad Connected (GT6 Layout) — Esc > Map PS3 Buttons if needed")
+			else:
+				_show_toast("Controller Connected: %s [%s] (%s)" % [disp, profile_name, gamepad.get_layout_name()])
 		else:
 			_show_toast("Controller Disconnected — Keyboard Active")
 	)
@@ -232,26 +236,55 @@ func _process(delta: float) -> void:
 	if finish_banner_timer > 0.0:
 		finish_banner_timer -= delta
 
-	# Global hotkeys (keyboard + PS3 buttons)
-	if Input.is_action_just_pressed("camera_next"):
+	var menu_open: bool = (menu != null and menu.is_open())
+	var wiz_open: bool = (menu != null and menu.is_calibrating())
+	if gamepad:
+		gamepad.poll_frame(delta, menu_open, wiz_open)
+
+	# Let the PS3 button calibration wizard capture inputs exclusively
+	if wiz_open:
+		if cam:
+			cam.look_back = false
+		if gamepad:
+			gamepad.stop_vibration()
+		return
+
+	var pad_pause: bool = (gamepad != null and gamepad.just_pause)
+	var pad_back_close: bool = (menu_open and gamepad != null and gamepad.menu_back)
+	if Input.is_action_just_pressed("pause") or pad_pause or pad_back_close:
+		menu.toggle_pause()
+		menu_open = menu.is_open()
+
+	if menu_open:
+		if cam:
+			cam.look_back = false
+		if gamepad:
+			menu.handle_pad_nav(gamepad.menu_up, gamepad.menu_down, gamepad.menu_accept)
+			gamepad.stop_vibration()
+		return
+
+	# Active driving hotkeys (keyboard + Gran Turismo 6 PS3 controls)
+	if cam:
+		cam.look_back = Input.is_action_pressed("look_back") or (gamepad != null and gamepad.look_back_held)
+	if Input.is_action_just_pressed("camera_next") or (gamepad != null and gamepad.just_camera_next):
 		_show_toast("Camera: " + cam.cycle_mode())
-	if Input.is_action_just_pressed("reset_car"):
+	if Input.is_action_just_pressed("reset_car") or (gamepad != null and gamepad.just_reset_car):
 		reset_car_to_road()
+	if Input.is_action_just_pressed("toggle_headlights") or (gamepad != null and gamepad.just_toggle_headlights):
+		_show_toast("Headlights: " + ("HIGH BEAM" if vehicle.toggle_high_beams() else "LOW BEAM"))
 	if Input.is_action_just_pressed("toggle_mode"):
 		toggle_mode()
-	if Input.is_action_just_pressed("cycle_time"):
+	if Input.is_action_just_pressed("cycle_time") or (gamepad != null and gamepad.just_cycle_time):
 		cycle_time_of_day()
 	if Input.is_action_just_pressed("cycle_quality"):
 		cycle_quality()
 	if Input.is_action_just_pressed("toggle_telemetry"):
 		hud.toggle_telemetry()
-	if Input.is_action_just_pressed("toggle_mute"):
+	if Input.is_action_just_pressed("toggle_mute") or (gamepad != null and gamepad.just_toggle_mute):
 		_show_toast("Audio: " + ("MUTED" if audio_sys.toggle_mute() else "ON"))
-	if Input.is_action_just_pressed("pause"):
-		menu.toggle_pause()
 
 	if gamepad:
-		gamepad.update_vibration(vehicle, menu != null and menu.is_open())
+		gamepad.update_vibration(vehicle, false)
 
 	if mode == Mode.RALLY:
 		_update_rally_stage(delta)

@@ -13,6 +13,7 @@ var ext_throttle: float = 0.0
 var ext_brake: float = 0.0
 var ext_steer: float = 0.0
 var ext_handbrake: float = false
+var ext_reverse: bool = false
 var frozen_for_countdown: bool = false
 
 var auto_transmission: bool = true
@@ -29,6 +30,8 @@ var steer_angle_rad: float = 0.0
 var throttle_in: float = 0.0
 var brake_in: float = 0.0
 var handbrake_on: bool = false
+var reverse_in: bool = false
+var high_beams_on: bool = false
 var wheels_grounded: int = 0
 var primary_surface: String = "tarmac"
 var avg_slip_ratio: float = 0.0
@@ -48,6 +51,7 @@ var wheel_dust: Array[CPUParticles3D] = []
 var visual_refs: Dictionary = {}
 var _prev_vel: Vector3 = Vector3.ZERO
 var _shift_cooldown: float = 0.0
+var _manual_override_timer: float = 0.0
 var _prev_throttle: float = 0.0
 var _headlights_night_boost: float = 1.0
 
@@ -123,22 +127,34 @@ func reset_to_pose(pos: Vector3, yaw_rad: float) -> void:
 	boost_bar = 0.0
 	steer_angle_rad = 0.0
 	is_reversing = false
+	reverse_in = false
+	_manual_override_timer = 0.0
 	_prev_vel = Vector3.ZERO
 	wheel_compression = [0.0, 0.0, 0.0, 0.0]
 	prev_compression = [0.0, 0.0, 0.0, 0.0]
 
 
+func toggle_high_beams() -> bool:
+	high_beams_on = not high_beams_on
+	set_headlights_strength(_headlights_night_boost)
+	return high_beams_on
+
+
 func set_headlights_strength(strength: float) -> void:
 	_headlights_night_boost = strength
+	var eff_energy: float = maxf(strength * 2.2, 3.4) if high_beams_on else strength
+	var eff_range: float = 95.0 if high_beams_on else 46.0
 	var spots: Array = visual_refs.get("head_spots", [])
 	for s in spots:
-		(s as SpotLight3D).light_energy = strength
+		var sp: SpotLight3D = s as SpotLight3D
+		sp.light_energy = eff_energy
+		sp.spot_range = eff_range
 	var hmat: StandardMaterial3D = visual_refs.get("head_mat", null)
 	if hmat:
-		hmat.emission_energy_multiplier = 1.2 + strength * 0.4
+		hmat.emission_energy_multiplier = 1.2 + eff_energy * 0.45
 	var hmats: Array = visual_refs.get("head_mats", [])
 	for hm in hmats:
-		(hm as StandardMaterial3D).emission_energy_multiplier = 0.7 + strength * 0.55
+		(hm as StandardMaterial3D).emission_energy_multiplier = 0.7 + eff_energy * 0.55
 
 
 func _physics_process(delta: float) -> void:
@@ -157,24 +173,35 @@ func _physics_process(delta: float) -> void:
 
 
 func _read_inputs(delta: float) -> void:
-	var raw_th := 0.0
-	var raw_br := 0.0
-	var raw_st := 0.0
-	var raw_hb := false
-	var is_analog_steer := false
+	if gamepad != null and gamepad.menu_blocking_drive:
+		throttle_in = 0.0
+		brake_in = 0.5 if linear_velocity.length() < 2.0 else 0.0
+		handbrake_on = false
+		reverse_in = false
+		steer_angle_rad = move_toward(steer_angle_rad, 0.0, delta * 3.0)
+		return
+
+	var raw_th: float = 0.0
+	var raw_br: float = 0.0
+	var raw_st: float = 0.0
+	var raw_hb: bool = false
+	var raw_rev: bool = false
+	var is_analog_steer: bool = false
 
 	if use_external_input:
 		raw_th = ext_throttle
 		raw_br = ext_brake
 		raw_st = ext_steer
-		raw_hb = ext_handbrake
+		raw_hb = bool(ext_handbrake)
+		raw_rev = ext_reverse
 	else:
 		if gamepad != null:
-			var inp := gamepad.read_drive_inputs()
+			var inp: Dictionary = gamepad.read_drive_inputs()
 			raw_th = float(inp["throttle"])
 			raw_br = float(inp["brake"])
 			raw_st = float(inp["steer"])
 			raw_hb = bool(inp["handbrake"])
+			raw_rev = bool(inp["reverse"])
 			is_analog_steer = bool(inp["is_analog_steer"])
 		else:
 			raw_th = Input.get_action_strength("throttle")
@@ -182,23 +209,37 @@ func _read_inputs(delta: float) -> void:
 			raw_st = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
 			raw_hb = Input.is_action_pressed("handbrake")
 
-		if not auto_transmission:
-			if Input.is_action_just_pressed("shift_up") and current_gear < spec.gear_ratios.size():
+		if not frozen_for_countdown:
+			var shift_up_pressed: bool = Input.is_action_just_pressed("shift_up")
+			var shift_dn_pressed: bool = Input.is_action_just_pressed("shift_down")
+			if gamepad != null:
+				if gamepad.just_shift_up:
+					shift_up_pressed = true
+					gamepad.just_shift_up = false
+				if gamepad.just_shift_down:
+					shift_dn_pressed = true
+					gamepad.just_shift_down = false
+			if shift_up_pressed and current_gear < spec.gear_ratios.size():
+				is_reversing = false
 				current_gear = maxi(1, current_gear + 1)
-			elif Input.is_action_just_pressed("shift_down") and current_gear > -1:
+				_manual_override_timer = 3.0
+			elif shift_dn_pressed and current_gear > 1:
 				current_gear -= 1
+				_manual_override_timer = 3.0
 
 	if frozen_for_countdown:
 		# Allow revving the Evo at the start line!
 		throttle_in = raw_th
 		brake_in = 1.0
 		handbrake_on = true
+		reverse_in = false
 		steer_angle_rad = move_toward(steer_angle_rad, 0.0, delta * 4.0)
 		return
 
 	throttle_in = raw_th
 	brake_in = raw_br
 	handbrake_on = raw_hb
+	reverse_in = raw_rev
 
 	# Speed-sensitive steering curve for crisp keyboard + DualShock 3 analog control
 	var spd := linear_velocity.length()
@@ -224,30 +265,46 @@ func _update_drivetrain(delta: float) -> void:
 
 	if _shift_cooldown > 0.0:
 		_shift_cooldown -= delta
+	if _manual_override_timer > 0.0:
+		_manual_override_timer = maxf(0.0, _manual_override_timer - delta)
 
-	# Reverse logic in auto mode
-	if auto_transmission and not frozen_for_countdown:
-		if brake_in > 0.45 and throttle_in < 0.1 and forward_speed < 1.2:
-			is_reversing = true
-			current_gear = -1
-		elif throttle_in > 0.25 and is_reversing and forward_speed > -1.0:
-			is_reversing = false
-			current_gear = 1
+	# GT6 dedicated Reverse (△) vs Keyboard brake-to-reverse
+	if not frozen_for_countdown:
+		if reverse_in:
+			if forward_speed > 2.2:
+				brake_in = 1.0
+				throttle_in = 0.0
+				is_reversing = false
+			else:
+				is_reversing = true
+				current_gear = -1
+		elif gamepad != null and gamepad.using_gamepad:
+			if is_reversing:
+				is_reversing = false
+				current_gear = maxi(1, current_gear)
+		elif auto_transmission:
+			if brake_in > 0.45 and throttle_in < 0.1 and forward_speed < 1.2:
+				is_reversing = true
+				current_gear = -1
+			elif throttle_in > 0.25 and is_reversing and forward_speed > -1.0:
+				is_reversing = false
+				current_gear = 1
 
 	var gear_ratio := spec.reverse_ratio if current_gear < 0 else (spec.gear_ratios[clampi(current_gear - 1, 0, spec.gear_ratios.size() - 1)] if current_gear > 0 else 0.0)
 	var wheel_omega := absf(forward_speed) / spec.wheel_radius
 	var driven_rpm := wheel_omega * gear_ratio * spec.final_drive * 60.0 / TAU
-	var free_rev_target := lerpf(spec.idle_rpm, spec.redline_rpm * 0.96, throttle_in)
+	var rev_th: float = 1.0 if (is_reversing and reverse_in) else throttle_in
+	var free_rev_target := lerpf(spec.idle_rpm, spec.redline_rpm * 0.96, rev_th)
 
 	if frozen_for_countdown or current_gear == 0:
 		engine_rpm = move_toward(engine_rpm, free_rev_target, delta * 9500.0)
 	else:
 		var slip_blend := clampf(1.0 - absf(forward_speed) / 8.0, 0.0, 1.0)
-		var target_rpm := maxf(spec.idle_rpm, lerpf(driven_rpm, maxf(driven_rpm, free_rev_target * 0.68), slip_blend * throttle_in))
+		var target_rpm := maxf(spec.idle_rpm, lerpf(driven_rpm, maxf(driven_rpm, free_rev_target * 0.68), slip_blend * rev_th))
 		engine_rpm = clampf(move_toward(engine_rpm, target_rpm, delta * 8200.0), spec.idle_rpm, spec.redline_rpm + 200.0)
 
-	# Auto shifting
-	if auto_transmission and not frozen_for_countdown and not is_reversing and _shift_cooldown <= 0.0:
+	# Auto shifting (paused temporarily when driver taps manual shift L2/R2)
+	if auto_transmission and _manual_override_timer <= 0.0 and not frozen_for_countdown and not is_reversing and _shift_cooldown <= 0.0:
 		if engine_rpm >= spec.shift_up_rpm and current_gear < spec.gear_ratios.size():
 			current_gear += 1
 			_shift_cooldown = 0.26
@@ -258,8 +315,8 @@ func _update_drivetrain(delta: float) -> void:
 
 	# 4G63T turbocharger spool
 	var boost_target := 0.0
-	if throttle_in > 0.25 and engine_rpm > 2400.0:
-		boost_target = clampf((engine_rpm - 2200.0) / 2400.0, 0.0, 1.0) * throttle_in
+	if rev_th > 0.25 and engine_rpm > 2400.0:
+		boost_target = clampf((engine_rpm - 2200.0) / 2400.0, 0.0, 1.0) * rev_th
 	var spool_rate := 3.4 if boost_target > boost_bar / spec.max_boost_bar else 5.5
 	boost_bar = move_toward(boost_bar, boost_target * spec.max_boost_bar, spool_rate * spec.max_boost_bar * delta)
 
@@ -341,11 +398,12 @@ func _apply_suspension_and_tires(delta: float) -> void:
 		if is_reversing:
 			total_wheel_force = -absf(total_wheel_force) * 0.55
 
-	# Apply active reverse braking throttle if backing up
+	# Apply active reverse throttle (full 1.0 when GT6 △ is held, or brake_in on keyboard auto-reverse)
 	var active_drive_th := throttle_in
 	if is_reversing:
-		total_wheel_force = -spec.sample_engine_torque(engine_rpm, boost_01 * 0.5) * spec.reverse_ratio * spec.final_drive * 0.52 / spec.wheel_radius * brake_in
-		active_drive_th = brake_in
+		var reverse_drive_amount: float = 1.0 if reverse_in else brake_in
+		total_wheel_force = -spec.sample_engine_torque(engine_rpm, boost_01 * 0.5) * spec.reverse_ratio * spec.final_drive * 0.52 / spec.wheel_radius * reverse_drive_amount
+		active_drive_th = reverse_drive_amount
 
 	# Pass 2: Suspension normal + Pacejka combined-slip tire forces
 	for i in range(4):

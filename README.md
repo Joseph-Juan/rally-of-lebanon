@@ -8,7 +8,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start & 1-Click Cloud Updates (v0.3)
+## Quick Start & 1-Click Cloud Updates (v0.4)
 
 1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
 2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
@@ -18,29 +18,34 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Controls
+## Controls (Gran Turismo 6 Layout)
 
-| Action | Keyboard | PS3 Triggers (default) | PS3 Classic (`Esc` / `Start` Menu) |
-| :--- | :--- | :--- | :--- |
-| Accelerate | `W` / `Up` | `R2` (analog) | `×` (or `R2`) |
-| Brake / Reverse | `S` / `Down` | `L2` (analog) | `□` (or `L2`) |
-| Steer | `A` / `D` or `Left` / `Right` | Left Stick / D-pad | Left Stick / D-pad |
-| Hydraulic Handbrake | `Space` | `○` (Circle) | `○` (Circle) |
-| Shift Up / Down (Manual) | `E` / `Q` | `R1` / `L1` | `R1` / `L1` |
-| Cycle Camera | `C` | `△` (Triangle) | `△` (Triangle) |
-| Reset Car to Road | `R` | `Select` | `Select` |
-| Switch Mode (Rally ↔ Free Roam) | `M` | `D-pad Down` | `D-pad Down` |
-| Cycle Time of Day | `T` | `D-pad Up` | `D-pad Up` |
-| Cycle Graphics Quality | `F1` | — (`Start` Menu) | — (`Start` Menu) |
-| Toggle Telemetry Overlay | `F3` | — | — |
-| Toggle Audio Mute | `V` | `L3` (click Left Stick) | `L3` (click Left Stick) |
-| Pause / Settings Menu | `Esc` | `Start` | `Start` |
+| Action | Keyboard | **GT6 Default (active)** | GT6 Triggers (`×/□` Shift) | GT6 Bumpers (`L1/R1` Shift) |
+| :--- | :--- | :--- | :--- | :--- |
+| Steer | `A` / `D` or `Left` / `Right` | Left Stick / D-pad | Left Stick / D-pad | Left Stick / D-pad |
+| Accelerate | `W` / `Up` | **`×` (Cross)** / R-Stick Up | **`R2`** (analog) / R-Stick Up | **`R2`** (analog) / R-Stick Up |
+| Brake | `S` / `Down` *(auto-rev at 0)* | **`□` (Square)** / R-Stick Down | **`L2`** (analog) / R-Stick Down | **`L2`** (analog) / R-Stick Down |
+| Handbrake | `Space` | **`○` (Circle)** | **`○` (Circle)** | **`○` (Circle)** |
+| Reverse (hold) | `S` / `Down` | **`△` (Triangle)** | **`△` (Triangle)** | **`△` (Triangle)** |
+| Shift Up / Down | `E` / `Q` | **`R2` / `L2`** | **`×` / `□`** | **`R1` / `L1`** |
+| Rear View (Look Back) | `B` (hold) | **`L1`** (hold) | **`L1`** (hold) | **`R3`** (hold) |
+| High / Low Beams | `H` | **`R1`** | **`R1`** | **`L3`** |
+| Change Camera View | `C` | **Tap `Select`** | **Tap `Select`** | **Tap `Select`** |
+| Reset Car to Road | `R` | **Hold `Select` (0.5s)** | **Hold `Select` (0.5s)** | **Hold `Select` (0.5s)** |
+| Switch Mode (Rally ↔ Free Roam) | `M` | `Start` Menu | `Start` Menu | `Start` Menu |
+| Cycle Time of Day | `T` | `R3` | `R3` | `D-pad Up` |
+| Cycle Graphics Quality | `F1` | `Start` Menu | `Start` Menu | `Start` Menu |
+| Toggle Telemetry Overlay | `F3` | — | — | — |
+| Toggle Audio Mute | `V` | `L3` | `L3` | `D-pad Down` |
+| Pause / Settings Menu | `Esc` | **`Start`** *(or `○` to close)* | **`Start`** | **`Start`** |
 
-> **Windows DualShock 3 Tip:** Windows 10/11 does not include a built-in XInput driver for raw USB PS3 controllers. If Godot doesn't detect your DualShock 3 when plugged in, install **[DsHidMini](https://github.com/nefarius/DsHidMini)** (free/open-source) in **XInput** or **DS4Windows** mode—analog triggers, Left Stick steering, and vibration will then work automatically! If you're using a basic driver without analog `R2`/`L2` triggers, press `Start` and switch **PS3 Layout** to **`PS3 Classic (× / □)`**.
+> **Windows PS3 Controller / Wrong Buttons Fix (15 seconds):**
+> Windows assigns raw DirectInput button numbers differently across USB PS3 drivers and third-party DualShock 3 pads. If any button feels swapped, press **`Esc`** (or **`Start`**) → **`Map / Fix PS3 Controller Buttons (15s)`** and press each button when prompted. Your exact button map is saved permanently to `user://ps3_button_map.json`!
+> *(Tip: For analog `R2`/`L2` trigger pressure and DualShock 3 rumble on Windows 10/11, **[DsHidMini](https://github.com/nefarius/DsHidMini)** in XInput mode is optional and works out of the box too.)*
 
 ---
 
-## What's Inside (v0.2)
+## What's Inside (v0.4)
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
 Generated automatically by `tools/fetch_zan_map.py` and `tools/build_zan_tile.py`:

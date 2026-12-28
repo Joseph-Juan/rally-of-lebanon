@@ -164,35 +164,155 @@ func _physics_process(_delta: float) -> bool:
 			if not is_finite(smp) or absf(smp) > 0.76:
 				_fail("Audio sample out of range or non-finite: %s" % smp)
 
-			# Check PS3 controller bindings, analog curve, layout switching & vibration toggle
-			var required_joy_actions := ["pause", "throttle", "brake", "steer_left", "steer_right", "handbrake", "ps3_classic_throttle", "ps3_classic_brake"]
-			for act in required_joy_actions:
-				var has_joy := false
+			# Check GT6 Controller defaults, keyboard-only InputMap hygiene, and custom mapper helpers
+			var pad := _gm.gamepad
+			if pad.layout != GamepadController.Layout.GT6_DEFAULT:
+				_fail("Expected default layout GT6_DEFAULT, got %d" % int(pad.layout))
+			for act in ["look_back", "toggle_headlights", "camera_next", "reset_car"]:
+				if not InputMap.has_action(act):
+					_fail("Missing InputMap action '%s'!" % act)
+			for act in InputMap.get_actions():
 				for ev in InputMap.action_get_events(act):
+					if str(act).begins_with("ui_"):
+						continue
 					if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
-						has_joy = true
-						break
-				if not has_joy:
-					_fail("Action '%s' missing joypad binding!" % act)
+						_fail("Hardcoded joypad event found on '%s' in project.godot!" % str(act))
+
 			var c_dead := GamepadController.apply_analog_steer_curve(0.05, 0.10)
 			var c_mid := GamepadController.apply_analog_steer_curve(0.55, 0.10)
 			var c_pos := GamepadController.apply_analog_steer_curve(1.0, 0.10)
 			var c_neg := GamepadController.apply_analog_steer_curve(-1.0, 0.10)
 			if c_dead != 0.0 or c_mid < 0.30 or c_mid > 0.50 or not is_equal_approx(c_pos, 1.0) or not is_equal_approx(c_neg, -1.0):
 				_fail("Unexpected analog steer curve outputs: dead=%s mid=%s +1=%s -1=%s" % [c_dead, c_mid, c_pos, c_neg])
-			var lay0 := _gm.gamepad.get_layout_name()
+
+			var lay0 := pad.get_layout_name()
 			var lay1 := _gm.cycle_controller_layout()
 			var lay2 := _gm.cycle_controller_layout()
-			if lay0 == lay1 or lay2 != lay0:
-				_fail("PS3 layout cycling broken: %s -> %s -> %s" % [lay0, lay1, lay2])
+			var lay3 := _gm.cycle_controller_layout()
+			if lay0 == lay1 or lay1 == lay2 or lay3 != lay0:
+				_fail("GT6 layout cycling broken: %s -> %s -> %s -> %s" % [lay0, lay1, lay2, lay3])
 			var vib_off := _gm.toggle_vibration()
 			var vib_on := _gm.toggle_vibration()
 			if vib_off or not vib_on:
 				_fail("Controller vibration toggle broken!")
-			print("[PS3 Gamepad] bindings=ok curve=(%.2f, %.2f, %.2f, %.2f) layouts='%s'/'%s' vib_toggle=ok" % [c_dead, c_mid, c_pos, c_neg, lay0, lay1])
+
+			# Test GT6 Default logical injection: Cross = Gas, Square = Brake
+			pad.test_logical_override = {"cross": 1.0}
+			var inp_th := pad.read_drive_inputs()
+			if not is_equal_approx(float(inp_th["throttle"]), 1.0):
+				_fail("GT6 Cross did not accelerate! throttle=%s" % inp_th["throttle"])
+
+			# Test L1 Look Back camera placement (ahead of car looking backward)
+			pad.test_logical_override = {"l1": 1.0}
+			pad.poll_frame(0.016, false, false)
+			_gm.cam.look_back = pad.look_back_held
+			_gm.cam._update_follow(0.016)
+			var car_fwd := -v.global_transform.basis.z
+			var cam_rel := _gm.cam.global_position - v.global_position
+			if not pad.look_back_held or cam_rel.dot(car_fwd) <= 0.0:
+				_fail("GT6 L1 Look Back did not move camera ahead of car! dot=%.2f" % cam_rel.dot(car_fwd))
+			_gm.cam.look_back = false
+			_gm.cam._update_follow(0.016)
+
+			# Test R1 High Beams toggle
+			pad.test_logical_override = {}
+			pad.poll_frame(0.016, false, false)
+			pad.test_logical_override = {"r1": 1.0}
+			pad.poll_frame(0.016, false, false)
+			if not pad.just_toggle_headlights:
+				_fail("GT6 R1 did not trigger high beam edge!")
+			var hb_on := v.toggle_high_beams()
+			var hb_off := v.toggle_high_beams()
+			if not hb_on or hb_off:
+				_fail("High beam toggle failed!")
+
+			# Test Select short tap = Change View, long hold (0.55s) = Reset Car
+			pad.test_logical_override = {}
+			pad.poll_frame(0.016, false, false)
+			pad.test_logical_override = {"select": 1.0}
+			pad.poll_frame(0.10, false, false)
+			pad.test_logical_override = {}
+			pad.poll_frame(0.016, false, false)
+			if not pad.just_camera_next or pad.just_reset_car:
+				_fail("GT6 Select short tap failed! cam=%s reset=%s" % [pad.just_camera_next, pad.just_reset_car])
+			pad.test_logical_override = {"select": 1.0}
+			pad.poll_frame(0.55, false, false)
+			if not pad.just_reset_car or pad.just_camera_next:
+				_fail("GT6 Select hold failed! cam=%s reset=%s" % [pad.just_camera_next, pad.just_reset_car])
+			pad.test_logical_override = {}
+			pad.poll_frame(0.016, false, false)
+
+			# Test capture_binding_from_event (DirectInput button + full-range trigger axis)
+			var jb := InputEventJoypadButton.new()
+			jb.button_index = 2 as JoyButton
+			jb.pressed = true
+			var cap_btn := GamepadController.capture_binding_from_event(jb, {})
+			if str(cap_btn.get("type", "")) != "button" or int(cap_btn.get("index", -1)) != 2:
+				_fail("capture_binding_from_event button failed: %s" % str(cap_btn))
+			var jm := InputEventJoypadMotion.new()
+			jm.axis = 4 as JoyAxis
+			jm.axis_value = 0.90
+			var cap_trig := GamepadController.capture_binding_from_event(jm, {4: -1.0})
+			if str(cap_trig.get("type", "")) != "axis_full" or int(cap_trig.get("axis", -1)) != 4:
+				_fail("capture_binding_from_event full-range trigger failed: %s" % str(cap_trig))
+
+			# Test custom button map save/load round-trip (uses temp path, never touches user map)
+			var test_map_path := "user://test_ps3_map.json"
+			var custom_map := pad.get_map_copy()
+			custom_map["cross"] = [{"type": "button", "index": 14}]
+			pad.apply_custom_map(custom_map, false)
+			if not pad.save_custom_map(test_map_path):
+				_fail("Failed to save custom PS3 button map!")
+			pad.reset_to_auto_map("user://nonexistent_reset_guard.json")
+			if not pad.load_custom_map(test_map_path):
+				_fail("Failed to reload custom PS3 button map!")
+			var reloaded := pad.get_map_copy()
+			var reloaded_cross: Array = reloaded.get("cross", [])
+			if reloaded_cross.is_empty() or int((reloaded_cross[0] as Dictionary).get("index", -1)) != 14:
+				_fail("Reloaded custom PS3 map mismatch: %s" % str(reloaded_cross))
+			pad.reset_to_auto_map(test_map_path)
+			print("[GT6 PS3] layout='%s' curve=(%.2f, %.2f, %.2f, %.2f) look_back=ok high_beam=ok select_tap_hold=ok map_io=ok" % [lay0, c_dead, c_mid, c_pos, c_neg])
+
+			# Stage 4: GT6 Square brake at rest must NOT auto-reverse on gamepad
+			var start_pose := w.get_ss1_start_pose()
+			v.use_external_input = false
+			v.reset_to_pose(start_pose["pos"], start_pose["yaw"])
+			v.frozen_for_countdown = false
+			pad.test_logical_override = {"square": 1.0}
+			pad.poll_frame(0.016, false, false)
+			_stage = 4
+			_ticks = 0
+
+	elif _stage == 4:
+		if _ticks >= 60:
+			if v.is_reversing or v.current_gear < 0:
+				_fail("GT6 Square brake wrongly triggered auto-reverse on gamepad! gear=%d rev=%s" % [v.current_gear, v.is_reversing])
+			# Stage 5: GT6 Triangle dedicated reverse must engage R and back up
+			_gm.gamepad.test_logical_override = {"triangle": 1.0}
+			_gm.gamepad.poll_frame(0.016, false, false)
+			_stage = 5
+			_ticks = 0
+
+	elif _stage == 5:
+		if _ticks >= 180:
+			print("[GT6 Reverse] gear=%d is_reversing=%s forward_speed=%.2f m/s" % [v.current_gear, v.is_reversing, v.forward_speed])
+			if v.current_gear != -1 or not v.is_reversing or v.forward_speed > -0.3:
+				_fail("GT6 Triangle dedicated reverse failed! gear=%d rev=%s fwd_spd=%.2f" % [v.current_gear, v.is_reversing, v.forward_speed])
+			# Stage 6: Release Triangle & press Cross -> must immediately return to 1st gear
+			_gm.gamepad.test_logical_override = {"cross": 1.0}
+			_gm.gamepad.poll_frame(0.016, false, false)
+			_stage = 6
+			_ticks = 0
+
+	elif _stage == 6:
+		if _ticks >= 24:
+			if v.is_reversing or v.current_gear < 1:
+				_fail("Releasing GT6 Triangle did not return to forward gear! gear=%d rev=%s" % [v.current_gear, v.is_reversing])
+			_gm.gamepad.test_logical_override = {}
+			_gm.gamepad.poll_frame(0.016, false, false)
 
 			# Check built-in CloudUpdater manifest & ZIP extraction
-			if _gm.updater == null or _gm.updater.local_build != 3 or _gm.updater.local_version != "v0.3":
+			if _gm.updater == null or _gm.updater.local_build != 4 or _gm.updater.local_version != "v0.4":
 				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
 					_gm.updater.local_build if _gm.updater else -1,
 					_gm.updater.local_version if _gm.updater else "null"
@@ -227,7 +347,7 @@ func _physics_process(_delta: float) -> bool:
 				DirAccess.remove_absolute(test_unpack + "/sub")
 				DirAccess.remove_absolute(test_unpack)
 
-			# Stage 4: Check mode, time-of-day, quality & pacenotes
+			# Check mode, time-of-day, quality & pacenotes
 			_gm.start_free_roam()
 			if _gm.mode != GameManager.Mode.FREE_ROAM:
 				_fail("Failed to switch to Free Roam")

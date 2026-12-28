@@ -132,14 +132,14 @@ func _build_ui() -> void:
 	var hint_panel := PanelContainer.new()
 	hint_panel.anchor_top = 1.0; hint_panel.anchor_bottom = 1.0
 	hint_panel.offset_left = 14; hint_panel.offset_top = -42
-	hint_panel.offset_right = 880; hint_panel.offset_bottom = -10
+	hint_panel.offset_right = 990; hint_panel.offset_bottom = -10
 	hint_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.10, 0.72), Color(1, 1, 1, 0.16)))
 	_hud_root.add_child(hint_panel)
 
 	_lbl_hint = Label.new()
-	_lbl_hint.add_theme_font_size_override("font_size", 13)
+	_lbl_hint.add_theme_font_size_override("font_size", 12)
 	_lbl_hint.add_theme_color_override("font_color", Color(0.95, 0.95, 0.93, 0.95))
-	_lbl_hint.text = "WASD Drive  •  Space Handbrake  •  C Cam  •  T Time  •  V Mute  •  M Mode  •  R Reset  •  Esc Menu"
+	_lbl_hint.text = "WASD Drive  •  Space E-Brake  •  C Cam  •  B Look Back  •  H Lights  •  T Time  •  V Mute  •  M Mode  •  R Reset  •  Esc Menu"
 	hint_panel.add_child(_lbl_hint)
 
 	_lbl_telemetry = Label.new()
@@ -284,14 +284,16 @@ func _process(_delta: float) -> void:
 			+ "Time: %s" % SkyAndLighting.PRESET_NAMES[gm.sky.preset_index]
 		)
 
-	# Dynamic Keyboard / PS3 button prompt bar
+	# Dynamic Keyboard / Gran Turismo 6 PS3 button prompt bar
 	if gm.gamepad and (gm.gamepad.using_gamepad or gm.gamepad.is_connected_pad()):
-		if gm.gamepad.layout == GamepadController.Layout.PS3_CLASSIC:
-			_lbl_hint.text = "PS3 Classic: L-Stick Steer  •  × Gas  •  □ Brake  •  ○ Handbrake  •  △ Cam  •  Select Reset  •  Start Menu"
+		if gm.gamepad.layout == GamepadController.Layout.GT6_DEFAULT:
+			_lbl_hint.text = "GT6: L-Stick/D-Pad Steer • × Gas • □ Brake • ○ E-Brake • △ Rev • L2/R2 Shift • L1 Look Back • R1 Lights • Select View (Hold Reset)"
+		elif gm.gamepad.layout == GamepadController.Layout.GT6_TRIGGERS:
+			_lbl_hint.text = "GT6 Triggers: L-Stick Steer • R2 Gas • L2 Brake • ×/□ Shift • ○ E-Brake • △ Rev • L1 Look Back • Select View (Hold Reset)"
 		else:
-			_lbl_hint.text = "PS3: L-Stick Steer  •  R2 Gas  •  L2 Brake  •  ○ Handbrake  •  △ Cam  •  L1/R1 Gears  •  Select Reset  •  Start Menu"
+			_lbl_hint.text = "GT6 Bumpers: L-Stick Steer • R2 Gas • L2 Brake • L1/R1 Shift • ○ E-Brake • △ Rev • R3 Look Back • Select View (Hold Reset)"
 	else:
-		_lbl_hint.text = "WASD Drive  •  Space Handbrake  •  C Cam  •  T Time  •  V Mute  •  M Mode  •  R Reset  •  Esc Menu"
+		_lbl_hint.text = "WASD Drive  •  Space E-Brake  •  C Cam  •  B Look Back  •  H Lights  •  T Time  •  V Mute  •  M Mode  •  R Reset  •  Esc Menu"
 
 	_minimap.queue_redraw()
 

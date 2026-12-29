@@ -98,6 +98,33 @@ On Zane, the road bake filters short grade and heading changes over roughly 5 m.
 
 The vehicle and cameras use [Godot physics interpolation](https://docs.godotengine.org/en/stable/tutorials/physics/interpolation/using_physics_interpolation.html) between 120 Hz physics ticks. The camera test isolates frame timing at a constant 90 km/h and checks all four views and resets at 47, 55, 60 and 144 fps. Check the feel on the player's laptop before tuning suspension further.
 
+### How far are we from the references?
+
+Use public game documentation to decide what to simulate. Use instrumented road tests to judge how the car behaves. A listed feature tells us very little about accuracy. The commercial games' internal equations and tuning data are unknown here.
+
+| Reference | What we can check publicly | Rally of Lebanon v0.11 | Useful next comparison |
+| --- | --- | --- | --- |
+| [Gran Turismo 7 physics update](https://www.gran-turismo.com/us/news/00_5537934) | Suspension, cornering weight transfer, tire heating and wear | Wheel loads, springs, dampers, anti-roll bars, tire surface and core temperatures. No wear or inflation pressure model. | Compare warm-up, sustained slip and cooling with the same inputs. |
+| [GT7 setup manual](https://www.gran-turismo.com/sg/gt7/manual/carsettings/02) | Alignment, differential settings under power and braking, adjustable AWD split on suitable cars | Fixed alignment, one ground ray per wheel, coupling based on wheel speed differences, fixed nominal AWD split. | Measure steering reversal and yaw on power and lift before tuning differentials. |
+| [DiRT Rally 2.0 developer interview](https://www.redbull.com/int-en/dirt-rally2-interview-codemasters) | Weather affects surfaces. Running order changes grip as the road evolves. | Tarmac, shoulder and dirt grip, air and road temperatures, fixed road surfaces. | Check braking with two wheels on dirt before adding changing conditions. |
+| [LibreRally tire source](https://github.com/LibreRally/LibreRally/blob/main/LibreRally/Vehicle/Physics/TyreModel.cs) | Open implementation of contact patch deflection and high-slip behavior | Per-wheel speed and combined slip, delayed lateral response and grip recovery. | Compare force buildup and release under identical input changes. |
+
+#### Evo scorecard
+
+Run `tests/measure_evo.gd` at 120 fps. The [MotorTrend Evo VIII test](https://www.motortrend.com/reviews/2003-mitsubishi-lancer-evolution-3) used a production car without traction control. Our prototype differs in mass, tires and drivetrain. Keep launch procedure, assists and driver settings visible with each result.
+
+| Measurement | MotorTrend | v0.11 | Difference |
+| --- | ---: | ---: | ---: |
+| 0–60 mph | 4.6 s | 4.57 s, TC on | 0.03 s quicker |
+| 60–0 mph | 32.31 m | 33.38 m | 1.07 m longer |
+| Skidpad | 0.96 g | 0.885–0.962 g | Depends on driver lookahead |
+| Quarter mile | 13.1 s at 105.1 mph | 13.238 s at 103.09 mph, TC off | 0.138 s slower, 2.01 mph lower |
+| 600 ft slalom | 71.4 mph | Unmeasured | Next test |
+
+The first three figures guided tuning. The quarter mile is a separate check added after v0.11 shipped. Time starts at brake release after a one-second throttle hold. Speed is instantaneous at 402.336 m. Rollout and speed measurement methods may differ. With TC on the same test gives 13.290 s at 103.07 mph.
+
+**Next priority** — Reproduce the [600 ft slalom with 100 ft cone spacing](https://www.motortrend.com/reviews/track-testing-event-part2) in both directions. Record clean speed, steering, yaw rate, body sideslip and settling after the last cone. Check the full car clears each cone. Distinguish driver limitations from vehicle limitations. This tests repeated weight transfers and changes of direction, the missing evidence most relevant to the player's fishtailing report.
+
 ## 2. Make the feedback match the car
 
 After handling sign-off, tie tire sound, road rumble and controller vibration to measured slip and surface changes. Tune camera damping, horizon behaviour and speed cues while preserving independent right-stick orbit. Test if the driver can hear or feel an approaching slide before the car spins. Keep feedback independent of the force calculations.

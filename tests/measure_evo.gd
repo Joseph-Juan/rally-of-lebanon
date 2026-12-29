@@ -2,6 +2,7 @@ extends SceneTree
 ## Reproducible comparison, not a certification of the AWD prototype.
 ## --headless --fixed-fps 120 --script res://tests/measure_evo.gd
 const MPH60 := 26.8224
+const QUARTER_MILE_M := 402.336
 const DT := 1.0 / 120.0
 var car: RallyVehicle
 var failed := false
@@ -16,7 +17,7 @@ func _run() -> void:
 	pad.set_meta("surface_type", "tarmac")
 	var collision := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(700, 1, 700)
+	box.size = Vector3(700, 1, 1100)
 	collision.shape = box
 	pad.add_child(collision)
 	pad.position.y = -0.5
@@ -31,6 +32,8 @@ func _run() -> void:
 		if absf(left - right) > 0.02:
 			push_error("Asymmetric grip on a level pad")
 			failed = true
+	for tc in [true, false]:
+		await _quarter_mile(tc)
 	if not failed:
 		print("=== EVO MEASUREMENTS COMPLETE ===")
 	quit(1 if failed else 0)
@@ -45,12 +48,39 @@ func _settle() -> void:
 		await physics_frame
 
 
-func _straight() -> void:
+func _launch() -> void:
 	await _settle()
 	car.ext_throttle = 1
 	for i in 120:
 		await physics_frame
 	car.ext_brake = 0
+
+
+func _quarter_mile(tc: bool) -> void:
+	car.traction_control = tc
+	await _launch()
+	var origin_z := car.position.z
+	for i in 2400:
+		var before := origin_z - car.position.z
+		var speed := -car.linear_velocity.z
+		await physics_frame
+		var after := origin_z - car.position.z
+		if after < QUARTER_MILE_M:
+			continue
+		# Clock from brake release. Report instantaneous speed at the line.
+		var fraction := inverse_lerp(before, after, QUARTER_MILE_M)
+		var elapsed := (i + fraction) * DT
+		var mph := lerpf(speed, -car.linear_velocity.z, fraction) / 0.44704
+		print("[Evo TC=%s] quarter mile %.3f s at %.2f mph" % [tc, elapsed, mph])
+		if not is_finite(elapsed) or not is_finite(mph) or mph <= 0:
+			failed = true
+		return
+	push_error("Evo failed to reach the quarter mile within 20 seconds")
+	failed = true
+
+
+func _straight() -> void:
+	await _launch()
 	var sprint := 0.0
 	for i in 1800:
 		var before := car.linear_velocity.length()

@@ -304,7 +304,7 @@ func _physics_process(_delta: float) -> bool:
 			_gm.gamepad.poll_frame(0.016, false, false)
 
 			# Check built-in CloudUpdater manifest & ZIP extraction
-			if _gm.updater == null or _gm.updater.local_build != 12 or _gm.updater.local_version != "v0.11":
+			if _gm.updater == null or _gm.updater.local_build != 13 or _gm.updater.local_version != "v0.12":
 				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
 					_gm.updater.local_build if _gm.updater else -1,
 					_gm.updater.local_version if _gm.updater else "null"
@@ -429,6 +429,22 @@ func _check_car_menu() -> void:
 	_gm.reset_car_to_road()
 	if not _gm.airfield.on_bumps(car.position):
 		_fail("Bump test reset failed")
+	menu.toggle_pause()
+	menu._btn_slalom.pressed.emit()
+	var site := _gm.airfield
+	if _gm.bump_test or _gm.circuit_line.visible or site.trial == null or site.trial.cones.size() != 7:
+		_fail("Slalom did not replace the bump run")
+	site.trial.failure = "Cone contact"
+	_gm.reset_car_to_road()
+	if site.trial.failure != "" or site.trial.passed != 0 or car.position.distance_to(TestAirfield.ORIGIN + TestAirfield.GRID) > 0.1:
+		_fail("Slalom reset failed")
+	menu.toggle_pause()
+	menu._btn_lane.pressed.emit()
+	if site.trial.cones.size() != 18 or site.trial.kind != DrivingTrial.Kind.LANE_CHANGE or site.running:
+		_fail("Double lane change or independent timing failed")
+	_gm.start_airfield()
+	if site.trial != null or not _gm.circuit_line.visible:
+		_fail("Trial leaked into circuit")
 	_gm.climate = 0
 	_gm.start_free_roam()
 	if car.air_c != 22 or car.tires[0].tread_c != 22:

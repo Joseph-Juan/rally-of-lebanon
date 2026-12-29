@@ -239,7 +239,7 @@ func start_free_roam(car_index: int = active_car_index) -> void:
 	_show_toast("Free Roam (M to switch) • " + _car_label())
 
 
-func start_airfield(car_index: int = active_car_index, bumps: bool = false) -> void:
+func start_airfield(car_index: int = active_car_index, bumps: bool = false, test: DrivingTrial.Kind = DrivingTrial.Kind.NONE) -> void:
 	select_car(car_index)
 	if not airfield:
 		airfield = TestAirfield.new()
@@ -247,7 +247,8 @@ func start_airfield(car_index: int = active_car_index, bumps: bool = false) -> v
 		circuit_line = RacingLine.new()
 		airfield.add_child(circuit_line)
 		circuit_line.setup(airfield.route)
-	bump_test = bumps
+	airfield.set_trial(test)
+	bump_test = bumps and not airfield.trial
 	vehicle.air_c = AIR[climate]
 	vehicle.road_c = ROAD[climate]
 	world.visible = false
@@ -261,7 +262,10 @@ func start_airfield(car_index: int = active_car_index, bumps: bool = false) -> v
 	vehicle.frozen_for_countdown = false
 	_reset_test()
 	cam.snap_to_target()
-	_show_toast("Bump test   •   Compare passes at 30 and 60 km/h" if bumps else "Straight for a lap   •   First left for the skid pad")
+	if airfield.trial:
+		_show_toast("Try 60 km/h   •   Weave past seven cones" if test == DrivingTrial.Kind.SLALOM else "Try 60 km/h   •   Center  →  Left  →  Center")
+	else:
+		_show_toast("Bump test   •   Compare passes at 30 and 60 km/h" if bumps else "Straight for a lap   •   First left for the skid pad")
 
 
 func _reset_test() -> void:
@@ -280,6 +284,7 @@ func _leave_airfield() -> void:
 	vehicle.air_c = AIR[0]
 	vehicle.road_c = ROAD[0]
 	if airfield:
+		airfield.set_trial(DrivingTrial.Kind.NONE)
 		airfield.visible = false
 	world.visible = true
 
@@ -328,7 +333,7 @@ func _update_line() -> void:
 	if stage_line:
 		stage_line.visible = line_enabled and mode == Mode.RALLY and not stage_finished
 	if circuit_line:
-		circuit_line.visible = line_enabled and mode == Mode.AIRFIELD and not bump_test and not airfield.on_bumps(vehicle.position)
+		circuit_line.visible = line_enabled and mode == Mode.AIRFIELD and not airfield.trial and not bump_test and not airfield.on_bumps(vehicle.position)
 	var guide := circuit_line if mode == Mode.AIRFIELD else stage_line
 	if not guide or not guide.visible:
 		return

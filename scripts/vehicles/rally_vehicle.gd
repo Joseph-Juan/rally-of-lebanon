@@ -22,6 +22,7 @@ var launch_held := false
 var scrub_speed := 0.0
 var wheelspin_speed := 0.0
 var centre_transfer_nm := 0.0
+var axle_transfer_nm := Vector2.ZERO
 var _keyboard_brake_time := 0.0
 var gamepad: GamepadController
 
@@ -166,6 +167,7 @@ func _reset_wheels() -> void:
 	scrub_speed = 0.0
 	wheelspin_speed = 0.0
 	centre_transfer_nm = 0.0
+	axle_transfer_nm = Vector2.ZERO
 	_keyboard_brake_time = 0.0
 	_shift_cut = 0.0
 	_shift_cooldown = 0.0
@@ -551,21 +553,23 @@ func _apply_suspension_and_tires(delta: float) -> void:
 	elif surf_counts["dirt"] > 0:
 		primary_surface = "dirt"
 
-	# A bounded viscous coupling transfers equal and opposite torque across
-	# each driven axle. Use both speeds from the start of this physics tick.
+	# Compute all transfers from the same wheel speeds before stepping tires.
 	var torque := _drive_torque(delta)
 	var drive: Array[float] = []
 	# Couple the two axle shafts on AWD. Transfer torque away from the faster
 	# axle without adding any net drive. Release the centre on handbrake use.
 	centre_transfer_nm = 0.0
-	if spec.drivetrain == "AWD" and not handbrake_on and brake_in < 0.1:
+	if spec.drivetrain == "AWD" and not handbrake_on:
 		var delta_omega := (tires[0].omega + tires[1].omega - tires[2].omega - tires[3].omega) * 0.5
-		centre_transfer_nm = clampf(delta_omega * 50.0, -650.0, 650.0)
+		var coupling := 1.0 - smoothstep(0.02, 0.24, brake_in)
+		centre_transfer_nm = clampf(delta_omega * 50.0, -650.0, 650.0) * coupling
 	for axle in 2:
 		var share := spec.front_share() if axle == 0 else 1.0 - spec.front_share()
 		var difference := tires[axle * 2].omega - tires[axle * 2 + 1].omega
-		var lock := clampf(difference * spec.diff_coupling, -240.0, 240.0) if share > 0.0 else 0.0
-		var half := (torque * share + (-centre_transfer_nm if axle == 0 else centre_transfer_nm)) * 0.5
+		var axle_nm := torque * share + (-centre_transfer_nm if axle == 0 else centre_transfer_nm)
+		var lock := spec.axle_lock_nm(axle, axle_nm, difference, is_reversing, delta) if share > 0.0 else 0.0
+		axle_transfer_nm[axle] = lock
+		var half := axle_nm * 0.5
 		drive.append(half - lock)
 		drive.append(half + lock)
 

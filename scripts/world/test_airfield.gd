@@ -13,6 +13,11 @@ const YELLOW := Color("ffbb30")
 const DARK := Color("182634")
 const RING := Color("3bffda")
 var pad_radius := INF
+var trial: DrivingTrial
+var trial_best := 0.0
+var _trial_records := {}
+var _trial_tc := true
+var _trial_props: Node3D
 var skid := SkidMeter.new()
 
 
@@ -59,7 +64,7 @@ var _elapsed := 0.0
 var _armed := false
 var _records := {}
 var _paint := SurfaceTool.new()
-var _cones := PackedVector2Array()
+var _cones: Array[Vector2] = []
 var _marks := MultiMesh.new()
 var _mark_index := 0
 var _previous: Array[Vector3] = []
@@ -205,7 +210,7 @@ func _cone(p: Vector2) -> void:
 	_cones.append(p)
 
 
-func _build_cones() -> void:
+func _build_cones(points: Array[Vector2] = _cones, parent: Node3D = self, scored: bool = false) -> void:
 	for j in 3:
 		var cone := CylinderMesh.new()
 		cone.radial_segments = 8
@@ -213,19 +218,22 @@ func _build_cones() -> void:
 		cone.height = 0.22
 		cone.bottom_radius = 0.22 - j * 0.06
 		cone.top_radius = cone.bottom_radius - 0.06
+		if scored:
+			cone.bottom_radius = DrivingTrial.RADIUS - j * 0.04
+			cone.top_radius = cone.bottom_radius - 0.04
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = WHITE if j == 1 else Color("ff5b10")
 		cone.material = mat
 		var batch := MultiMesh.new()
 		batch.transform_format = MultiMesh.TRANSFORM_3D
 		batch.mesh = cone
-		batch.instance_count = _cones.size()
-		for i in _cones.size():
-			var p := _cones[i]
-			batch.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(p.x, j * 0.22 + 0.08, p.y)))
+		batch.instance_count = points.size()
+		for i in points.size():
+			var p := points[i]
+			batch.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(p.x, j * 0.22 + 0.11, p.y)))
 		var stand := MultiMeshInstance3D.new()
 		stand.multimesh = batch
-		add_child(stand)
+		parent.add_child(stand)
 
 
 func _setup_marks() -> void:
@@ -269,7 +277,7 @@ func _rubber(car: RallyVehicle) -> void:
 		_previous[i] = p
 
 
-func _sign(pos: Vector3, caption: String, yaw: float, tint: Color, width: float) -> void:
+func _sign(pos: Vector3, caption: String, yaw: float, tint: Color, width: float) -> MeshInstance3D:
 	var box := BoxMesh.new()
 	box.size = Vector3(width, pos.y * 2, 0.16)
 	var mat := StandardMaterial3D.new()
@@ -285,9 +293,52 @@ func _sign(pos: Vector3, caption: String, yaw: float, tint: Color, width: float)
 	label.outline_size = 0
 	label.position.z = 0.10
 	board.add_child(label)
+	return board
+
+
+func set_trial(test: DrivingTrial.Kind) -> void:
+	if _trial_props:
+		_trial_props.hide()
+		_trial_props.queue_free()
+		_trial_props = null
+	trial = null
+	if test == DrivingTrial.Kind.NONE:
+		return
+	trial = DrivingTrial.new(test)
+	_trial_props = Node3D.new()
+	add_child(_trial_props)
+	_build_cones(trial.cones, _trial_props, true)
+	_paint.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in trial.rows:
+		var extent := 0.55 if test == DrivingTrial.Kind.SLALOM else DrivingTrial.GATE_HALF
+		_stripe(row - Vector2.RIGHT * extent, row + Vector2.RIGHT * extent, 0.30, YELLOW)
+		if test == DrivingTrial.Kind.LANE_CHANGE:
+			_stripe(row + Vector2.DOWN * 2.5, row + Vector2.DOWN * 0.6, 0.15, RING)
+	for i in 3:
+		var z: float = [DrivingTrial.START, trial.rows[-1].y, trial.rows[-1].y - DrivingTrial.RUNOUT][i]
+		var color: Color = [RING, YELLOW, RING][i]
+		for side in [-1, 1]:
+			_stripe(Vector2(side * 2.2, z), Vector2(side * 6.8, z), 0.35, color)
+			var board := _sign(Vector3(side * 7.8, 1.1, z), ["START", "TIME", "EXIT"][i], 0, DARK, 2.9)
+			board.reparent(_trial_props)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_paint.set_material(mat)
+	var paint := _mesh(_paint.commit(), "TrialPaint")
+	paint.position.y = 0.012
+	paint.reparent(_trial_props)
+
+
+func _trial_key(car: RallyVehicle) -> Array:
+	return [trial.kind, car.spec.drivetrain, car.air_c, car.traction_control]
 
 
 func reset_run(car: RallyVehicle) -> void:
+	if trial:
+		trial = DrivingTrial.new(trial.kind)
+		_trial_tc = car.traction_control
+		trial_best = _trial_records.get(_trial_key(car), 0.0)
 	skid = SkidMeter.new()
 	pad_radius = INF
 	_previous.fill(Vector3.INF)
@@ -305,6 +356,20 @@ func reset_run(car: RallyVehicle) -> void:
 func tick(car: RallyVehicle, dt: float) -> void:
 	_rubber(car)
 	var p := Vector2(car.position.x - position.x, car.position.z - position.z)
+	if trial:
+		if not trial.complete and trial.failure.is_empty():
+			if _trial_tc != car.traction_control:
+				_trial_tc = car.traction_control
+				trial_best = _trial_records.get(_trial_key(car), 0.0)
+				if trial.passed:
+					trial.failure = "TC changed"
+					return
+			trial.sample(p, car.rotation.y, dt)
+			if trial.complete:
+				var key := _trial_key(car)
+				trial_best = maxf(trial.speed_kmh, _trial_records.get(key, 0.0))
+				_trial_records[key] = trial_best
+		return
 	pad_radius = p.distance_to(PAD)
 	if pad_radius < 90.0 or skid.count > 0:
 		skid.sample(p - PAD, Vector2(car.linear_velocity.x, car.linear_velocity.z), car.lateral_g)

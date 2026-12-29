@@ -47,7 +47,12 @@ const CAR_COUNT := 3
 @export var torque_scale: float = 0.87
 @export var boost_gain: float = 0.62
 @export var wheel_inertia: float = 1.35  # kg m² for one wheel
-@export var diff_coupling: float = 13.0  # Nm per rad/s across a driven axle
+# Plate differential trial. Values are per axle (front, rear) at the wheels.
+# Ramp fractions bound torque transferred between shafts, not total axle torque.
+@export var diff_preload_nm := Vector2(9.0, 20.0)
+@export var diff_drive := Vector2(0.075, 0.14)
+@export var diff_coast := Vector2(0.015, 0.055)
+@export var diff_response := Vector2(11.0, 15.0)  # Nm per rad/s before saturation
 @export var brake_force_front: float = 11600.0
 @export var brake_force_rear: float = 4900.0
 @export var handbrake_force: float = 11000.0
@@ -107,6 +112,19 @@ func front_share() -> float:
 	return clampf(front_torque_split, 0.0, 1.0)
 
 
+func axle_lock_nm(axle: int, input_nm: float, delta_omega: float, reverse: bool, dt: float) -> float:
+	# The drive and overrun faces of the ramp load the clutch differently.
+	# Preload still resists slip when the gearbox is temporarily unloaded.
+	var power := input_nm * (-1.0 if reverse else 1.0) >= 0.0
+	var ramp := diff_drive[axle] if power else diff_coast[axle]
+	var capacity := diff_preload_nm[axle] + ramp * absf(input_nm)
+	# Regularize friction near zero relative speed. Equal and opposite
+	# impulses on two identical wheels may equalize but never reverse slip.
+	var impulse_limit := wheel_inertia * absf(delta_omega) / (2.0 * dt)
+	var limit := minf(capacity, impulse_limit)
+	return clampf(delta_omega * diff_response[axle], -limit, limit)
+
+
 # Handling prototypes share a body and wheelbase until the driving feel is signed off.
 static func create_for_index(index: int) -> CarSpec:
 	var car := create_evo8_spec()
@@ -119,7 +137,10 @@ static func create_for_index(index: int) -> CarSpec:
 		car.torque_scale = 0.67
 		car.max_boost_bar = 0.0
 		car.wheel_inertia = 1.05
-		car.diff_coupling = 7.0
+		car.diff_preload_nm = Vector2(10, 0)
+		car.diff_drive = Vector2(0.08, 0)
+		car.diff_coast = Vector2.ZERO
+		car.diff_response = Vector2(7, 0)
 		car.gear_ratios = PackedFloat32Array([3.32, 2.12, 1.57, 1.23, 1.0])
 		car.final_drive = 4.86
 		car.spring_stiffness_front = 38000.0
@@ -139,7 +160,10 @@ static func create_for_index(index: int) -> CarSpec:
 		car.torque_scale = 0.96
 		car.max_boost_bar = 0.0
 		car.wheel_inertia = 1.22
-		car.diff_coupling = 16.0
+		car.diff_preload_nm = Vector2(0, 25)
+		car.diff_drive = Vector2(0, 0.12)
+		car.diff_coast = Vector2(0, 0.07)
+		car.diff_response = Vector2(0, 16)
 		car.gear_ratios = PackedFloat32Array([3.16, 2.15, 1.59, 1.24, 0.98])
 		car.final_drive = 4.30
 		car.spring_stiffness_front = 36500.0

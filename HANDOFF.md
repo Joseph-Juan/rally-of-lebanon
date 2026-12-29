@@ -6,10 +6,16 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated:** `2026-12-29` (by ChatGPT)
-- **Playable release on main:** `v0.8`, build 9, merge commit `2baca3f`
-- **Active WIP:** None. Retained `wip/v0.8-test-circuit` at `ac9b848` after merging.
+- **Playable release on main:** `v0.9`, build 10, merge commit `2822272`
+- **Active WIP:** None. Retained `wip/v0.9-telemetry` at `5228158` after merging.
 
-## Current priority — Cedar Field player feedback
+## Current priority — measure grip and tune recovery
+- Read [ROADMAP.md](ROADMAP.md) for v0.9 procedure, reference link and limitations. Keep graphics on hold. The player reports working L2/R2 but physical half travel feels nonlinear. The pause screen now reports raw → adjusted and distinct values observed for each trigger. Hold one halfway and choose the halfway button with ×, then repeat for the other. Saved GUO HUA midpoints default to linear. Reset is separate from the PS3 map. Tested independent values 204/100 → 50%/50% after preferences reload. The pad was absent during the v0.9 rendered check. Actual travel resolution still needs player feedback.
+- **Driving** — Adaptive advisory chevrons on SS1 and the Cedar Field circuit with GO, LIFT, BRAKE and target speed. Optional via pause. Free Roam and dedicated bump runs have no line. Next test selects 4/6, 22/30 or 36/52°C air/road when entering either field mode. Zane stays mild. Reset restores tires to air temperature. Test laps are per climate and car. New HUD reports wheel RPM, tread °C, compression, g and 100–0 km/h distance. Select Bump Test for a direct spawn, hold Select to repeat. Driver comparison at 30 and 60 km/h is next.
+- **Evidence** — Godot 4.8 import and verify_simulation passed. Handling, three SS1 drives, three circuit laps, racing line, tires, bumps and measure_evo passed. Rendered SS1, menu, a 165 km/h red braking cue and the bump lane on Iris Xe. Scripted TC-off RWD donuts at 20 s measured FL 23.8°C and RL 126.8°C, RL grip 0.858. The 40 km/h bump drive gave 48.7 mm front compression difference vs zero flat. Thermal constants are estimates, with no wear or pressure changes. See README for test commands.
+- **Next** — v0.9 Evo 0–60 mph 4.50 s, 60–0 mph 37.58 m and best three-second circle 0.822 g in each direction. The published stock car used a different setup and procedure. Investigate tire force, driver path, brake bias and ABS before tuning around the 32.31 m and 0.96 g comparison values. Ask for pedal midpoint feel, slide recovery and braking cue timing.
+
+## Prior v0.8 Cedar Field feedback
 - Read [ROADMAP.md](ROADMAP.md) first. The player liked v0.7 and wanted more realistic breakaway, launches and partial pedal input. Continue handling work before graphics. Ask about the feel of power oversteer, front push, recovery and pedal range on the player's pad.
 - Install Cloud Update → Start → Test car → Test Circuit • Cedar Field. Try RWD with traction control off at rest. Hold L2 firmly, apply full R2 and release L2. Compare TC on and the other cars. The original airfield has a timed lap, 0–100 straight and a skid pad off the first left. Hold Select or R to reset. Watch front/rear slip, wheelspin and pedal readings. The three setups still share the Evo body.
 - Adjusted transient grip and sliding friction, tire scrub, AWD coupling and brake launches. Added wheelspin cues and circuit marks. Godot 4.8 editor import and verify_simulation passed. All three cars completed the Zane and Cedar Field scripted drives. verify_airfield covered TC on/off and pressure replay. RWD launch peak wheel overspeed was 66 km/h with TC off and 12.3 with it on. These are simulation checks. Subjective realism needs a player drive.
@@ -45,6 +51,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2026-12-29 — ChatGPT:** Released v0.9 build 10 in `5228158`, merged as `2822272`. Added reference measurements, thermal tires, per-wheel display, pedal midpoints, adaptive racing line and suspension lane.
 - **2026-12-29 — ChatGPT:** Released v0.8 build 9 in `ac9b848`, merged as `2baca3f`. Cedar Field, handling changes, GUO HUA analog pedal support and regression tests. Waiting for player feedback.
 - **2026-12-29 — ChatGPT:** Released v0.7 handling trial in `6baaadd`, merged as `d25f24a`. Added the development roadmap, per-wheel dynamics, three test car setups, a pause fix and driving regression tests.
 - **2026-12-28 — ChatGPT:** Released v0.6 build 7 in `f5b5769`, merged as `de5ea68`. Joined roads, enriched mapped buildings and woodland, added open textures and verified simulation and rendered views.

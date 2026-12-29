@@ -290,6 +290,12 @@ func _process(_delta: float) -> void:
 		if gm.bump_test or site.on_bumps(vehicle.position):
 			_lbl_timer.text = "CEDAR FIELD    BUMP TEST"
 			_lbl_progress.text = "PEAK   %.2f g vertical     •     %d mm compression" % [vehicle.peak_bump_g, roundi(vehicle.peak_travel_mm)]
+		elif site.pad_radius < 90:
+			var meter := site.skid
+			var best := "%.2f g" % meter.best_g if meter.best_g > 0 else "—"
+			_lbl_timer.text = "SKID PAD    •    BEST  %s" % best
+			var held := minf(3.0, float(meter.count) / Engine.physics_ticks_per_second)
+			_lbl_progress.text = "HOLD THE TEAL RING    •    %.1f / 3 s    •    RADIUS  %.1f m" % [held, site.pad_radius]
 		if vehicle.torque_cut > 0.08:
 			status = "TC ACTIVE"
 		var pressure := gm.gamepad.pressure.available()
@@ -365,6 +371,8 @@ func _process(_delta: float) -> void:
 		_lbl_hint.text = "Left to skid pad   •   Hold Select / R to reset   •   Start / Esc for cars, test conditions and racing line"
 		if gm.bump_test:
 			_lbl_hint.text = "Drive straight over the bumps   •   Compare 30 and 60 km/h   •   Hold Select / R to repeat   •   Start / Esc for other tests"
+		elif gm.airfield.pad_radius < 90:
+			_lbl_hint.text = "Drive around the teal ring at 58–62 m radius   •   Build speed gradually   •   Best sustained cornering over 3 seconds"
 	_minimap.queue_redraw()
 
 
@@ -440,7 +448,7 @@ class MinimapCanvas extends Control:
 			draw_polyline(transform2 * PackedVector2Array([Vector2(7, 216), Vector2(TestAirfield.BUMP_X, 185), Vector2(TestAirfield.BUMP_X, -145)]), Color("ffbe4d"), 2.5, true)
 			draw_circle(pad, 90 * zoom, Color("255b63"))
 			for radius in [30, 60, 82]:
-				draw_arc(pad, radius * zoom, 0, TAU, 60, Color("73dbcf"), 1.3, true)
+				draw_arc(pad, radius * zoom, 0, TAU, 60, TestAirfield.RING if radius == 60 else Color("73dbcf"), 1.3, true)
 			draw_polyline(track, Color("f25042"), 3.5, true)
 			draw_line(track[0] - Vector2(6,0), track[0] + Vector2(6,0), Color.WHITE, 2.5)
 			var pt := transform2 * (car_pos - Vector2(TestAirfield.ORIGIN.x, TestAirfield.ORIGIN.z))

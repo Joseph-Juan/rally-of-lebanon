@@ -11,6 +11,39 @@ const WHITE := Color("edeada")
 const RED := Color("d83a2c")
 const YELLOW := Color("ffbb30")
 const DARK := Color("182634")
+const RING := Color("3bffda")
+var pad_radius := INF
+var skid := SkidMeter.new()
+
+
+class SkidMeter:
+	# Signed three-second mean, so weaving cannot accumulate a high result.
+	const RADIUS := 60.0
+	const TOLERANCE := 2.0
+	var samples := PackedFloat32Array()
+	var count := 0
+	var best_g := 0.0
+	var _sum := 0.0
+
+	func _init() -> void:
+		samples.resize(3 * Engine.physics_ticks_per_second)
+
+	func sample(radial: Vector2, velocity: Vector2, lateral_g: float) -> void:
+		var tangential := radial.normalized().cross(velocity)
+		if absf(radial.length() - RADIUS) > TOLERANCE or absf(tangential) < maxf(5.0, velocity.length() * 0.9):
+			count = 0
+			_sum = 0.0
+			return
+		var index := count % samples.size()
+		if count >= samples.size():
+			_sum -= samples[index]
+		samples[index] = lateral_g
+		_sum += samples[index]
+		count += 1
+		if count >= samples.size():
+			best_g = maxf(best_g, absf(_sum / samples.size()))
+
+
 var route := PackedVector2Array()
 var access := PackedVector2Array()
 var length_m := 0.0
@@ -22,6 +55,7 @@ var running := false
 var _next := 0
 var _prev := Vector2.ZERO
 var _sprinting := false
+var _elapsed := 0.0
 var _armed := false
 var _records := {}
 var _paint := SurfaceTool.new()
@@ -144,7 +178,9 @@ func _markings() -> void:
 		for j in 180:
 			var a := PAD + Vector2.from_angle(TAU * j / 180) * radius
 			var b := PAD + Vector2.from_angle(TAU * (j + 1) / 180) * radius
-			if radius == 82 or j % 3 != 0:
+			if radius == 60:
+				_stripe(a, b, 0.42, RING)
+			elif radius == 82 or j % 3 != 0:
 				_stripe(a, b, 0.28, WHITE if radius == 82 else YELLOW)
 			if j % 15 == 0:
 				_cone(PAD + (a - PAD) * 0.94)
@@ -252,6 +288,8 @@ func _sign(pos: Vector3, caption: String, yaw: float, tint: Color, width: float)
 
 
 func reset_run(car: RallyVehicle) -> void:
+	skid = SkidMeter.new()
+	pad_radius = INF
 	_previous.fill(Vector3.INF)
 	car.reset_to_pose(ORIGIN + GRID, 0.0)
 	_prev = Vector2(GRID.x, GRID.z)
@@ -267,18 +305,26 @@ func reset_run(car: RallyVehicle) -> void:
 func tick(car: RallyVehicle, dt: float) -> void:
 	_rubber(car)
 	var p := Vector2(car.position.x - position.x, car.position.z - position.z)
-	if absf(car.forward_speed) < 0.1 and car.wheels_grounded == 4:
+	pad_radius = p.distance_to(PAD)
+	if pad_radius < 90.0 or skid.count > 0:
+		skid.sample(p - PAD, Vector2(car.linear_velocity.x, car.linear_velocity.z), car.lateral_g)
+	# Score a launch only after crossing 100 km/h on the straight. A long
+	# circle on the skid pad must never count as an acceleration test.
+	if absf(p.x) > 9.0 or p.y < -240 or p.y > 300 or car.forward_speed < -0.2:
+		_armed = false
+		_sprinting = false
+	elif car.speed_mps < 0.1 and car.wheels_grounded == 4:
 		_armed = true
-		if _sprinting:
-			sprint = 0.0
 		_sprinting = false
 	elif _armed and car.forward_speed > 0.2:
 		_sprinting = true
 		_armed = false
+		_elapsed = 0.0
 		sprint = 0.0
 	if _sprinting:
-		sprint += dt
+		_elapsed += dt
 		if car.speed_kmh >= 100.0:
+			sprint = _elapsed
 			_sprinting = false
 	if running:
 		lap += dt

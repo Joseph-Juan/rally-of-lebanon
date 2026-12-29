@@ -27,6 +27,9 @@ const CAR_COUNT := 3
 @export var spring_stiffness_rear: float = 38500.0
 @export var damper_bump: float = 4400.0
 @export var damper_rebound: float = 5200.0
+@export var damper_knee_mps: float = 0.22
+@export var fast_bump_ratio: float = 0.42
+@export var fast_rebound_ratio: float = 0.38
 @export var anti_roll_front: float = 11500.0
 @export var anti_roll_rear: float = 9500.0
 
@@ -41,7 +44,7 @@ const CAR_COUNT := 3
 @export var final_drive: float = 4.53
 @export var drivetrain_efficiency: float = 0.88
 @export var front_torque_split: float = 0.48   # AWD centre split
-@export var torque_scale: float = 0.93
+@export var torque_scale: float = 0.87
 @export var boost_gain: float = 0.62
 @export var wheel_inertia: float = 1.35  # kg m² for one wheel
 @export var diff_coupling: float = 13.0  # Nm per rad/s across a driven axle
@@ -55,8 +58,10 @@ const CAR_COUNT := 3
 @export var rolling_resist_tarmac: float = 0.014  # fraction of normal load
 @export var rolling_resist_dirt: float = 0.049
 
-# Tire grip (Pacejka-style parameters tuned for worn Lebanese limestone tarmac)
-@export var mu_tarmac: float = 1.02
+# Peak dry grip at reference load and working temperature. The two axes
+# share one force ellipse. Loose surfaces retain their circular limit.
+@export var mu_tarmac: float = 1.10
+@export var mu_tarmac_longitudinal: float = 1.17
 @export var mu_shoulder: float = 0.72
 @export var mu_dirt: float = 0.56
 @export var pacejka_b: float = 9.2
@@ -78,6 +83,20 @@ func sample_engine_torque(rpm: float, boost_01: float) -> float:
 	# Turbocharger boost adds strong mid-range pull (3500-5600 RPM)
 	var boost_mult := 1.0 + boost_01 * boost_gain
 	return na * torque_scale * boost_mult
+
+
+func suspension_force(front: bool, stroke: float, rate: float) -> float:
+	# Keep low shaft speed pitch/roll control. Open the damper bypass over
+	# sharp ridges so the wheel can compress and follow the falling road.
+	var spring := spring_stiffness_front if front else spring_stiffness_rear
+	var damping := damper_bump if rate >= 0 else damper_rebound
+	var fast := fast_bump_ratio if rate >= 0 else fast_rebound_ratio
+	var slow := clampf(rate, -damper_knee_mps, damper_knee_mps)
+	var damper := damping * (slow + (rate - slow) * fast)
+	# Progressive stop over the last fifth of suspension travel.
+	var end_stroke := maxf(stroke / max_compression - 0.8, 0.0)
+	var stop := spring * max_compression * 16.0 * end_stroke * end_stroke
+	return spring * stroke + damper + stop
 
 
 func front_share() -> float:

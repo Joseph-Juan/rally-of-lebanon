@@ -8,7 +8,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start & 1-Click Cloud Updates (v0.9)
+## Quick Start & 1-Click Cloud Updates (v0.10)
 
 1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
 2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
@@ -36,8 +36,9 @@ All three use the same Evo body for now. Traction control defaults on and can be
 
 Drive across the start line for a timed lap of the 1.74 km loop. Follow the red route on the minimap. Yellow marks the bump lane. Missing checkpoints or leaving the pavement can invalidate a lap. Best laps are separate by drivetrain and test climate for this session. Hold Select or press R to return to the grid.
 
-- **Launch** — Hold L2 firmly at rest, add R2 to build revs, then release L2. The timer measures initial movement to 100 km/h. Traction control limits wheelspin.
-- **Cornering** — Take the first left to the circular pad. Follow a dashed ring and gradually increase throttle. Compare the front and rear slip angles in degrees. Tire marks show where the tires scrubbed the pavement.
+- **Launch** — Hold L2 firmly at rest on the straight, add R2 to build revs, then release L2. The timer shows your result when you reach 100 km/h. Traction control limits wheelspin.
+- **Cornering** — Take the first left to the circular pad. Follow the teal ring in either direction at a radius of 58–62 m and gradually increase speed. The highest three-second average lateral g stays on screen until reset. Cutting across the circle or leaving the band restarts the three-second window.
+- **Recovery** — With the rear-drive coupe and traction control off, feed in throttle on the pad to start a slide. Ease off and steer into the slide, then unwind as the car straightens. There is now more steering travel when you countersteer at speed. See the [handling measurements](ROADMAP.md) for the braking, suspension and skid pad results.
 - **Pedals** — On the tested GUO HUA Windows controller, the pause menu displays raw L2 and R2 percentages. The circuit shows gas and brake commands for the selected layout.
 
 ### Controller implementation
@@ -82,7 +83,7 @@ L3 (left stick click) has no driving action in Your Layout. Setup includes it fo
 
 ---
 
-## What's Inside (v0.9)
+## What's Inside (v0.10)
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
 The game loads prebuilt local data. Scenery follows the available maps, with estimated details where coverage is incomplete.

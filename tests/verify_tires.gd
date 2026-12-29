@@ -15,6 +15,7 @@ func _init() -> void:
 
 func _run() -> void:
 	var spec := CarSpec.create_for_index(0)
+	_combined_slip(spec)
 	var dt := 1.0 / 120.0
 	var tire := RallyTire.new()
 	var other := RallyTire.new()
@@ -54,6 +55,24 @@ func _run() -> void:
 	if not failed:
 		print("=== TIRE AND PEDAL CHECKS PASSED ===")
 	quit(1 if failed else 0)
+
+
+func _combined_slip(spec: CarSpec) -> void:
+	var wheel := RallyTire.new()
+	var dt := 1.0 / 120
+	var previous := 0.0
+	for tick in 180:
+		var sliding := tick < 60
+		wheel.omega = (8.0 if sliding else 18.0) / spec.wheel_radius
+		wheel.step(spec, dt, Vector2(20, 5), 3400, spec.mu_tarmac, 0.014, 0, 600, false,
+			22, 30, spec.mu_tarmac_longitudinal)
+		_check(wheel.force.x < 0 and wheel.force.y < 0, "braking and cornering forces must oppose slip")
+		_check((wheel.force / wheel.limits).length() <= 1.0001, "combined grip exceeded")
+		_check(absf(wheel.slide_loss - previous) < 0.02, "discontinuous recovery")
+		if tick == 59:
+			_check(wheel.slide_loss > 0.09, "no breakaway")
+		previous = wheel.slide_loss
+	_check(wheel.slide_loss < 0.025, "tire failed to recover")
 
 
 func _donuts() -> void:

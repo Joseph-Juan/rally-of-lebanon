@@ -1,5 +1,5 @@
 {
-  "build": 10,
-  "version": "v0.9",
-  "title": "Adaptive racing line, tire temperatures, bump test and pedal calibration"
+  "build": 11,
+  "version": "v0.10",
+  "title": "Dry braking and cornering, slide recovery, suspension and skid pad meter"
 }

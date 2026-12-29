@@ -58,6 +58,27 @@ The thermal model estimates separate tread and core temperatures per tire from s
 
 Research references include [FTire thermal modeling](https://www.cosin.eu/wp-content/uploads/ftire_model.pdf), [LibreRally tire simulation](https://github.com/LibreRally/LibreRally/blob/main/LibreRally/Vehicle/Physics/TyreModel.cs) and [TUM trajectory planning helpers](https://github.com/TUMFTM/trajectory_planning_helpers). The game uses its existing Godot tire solver and road geometry with original GDScript for these additions.
 
+### v0.10 handling results
+
+The v0.9 straight-stop trace showed both axles already using almost all available tire force. Increasing brake torque alone had little headroom. Dry tires now have separate peak longitudinal and lateral coefficients (1.17 and 1.10 at reference load and working temperature), shared through one force ellipse. Loose surfaces retain their previous coefficients. Full boost torque on the Evo was trimmed to keep acceleration close to the reference after improving traction. Slide loss builds and recovers over time. These parameters are estimates. The test targets above guided tuning, so this comparison is calibration evidence.
+
+| Identical scripted test | v0.9 | v0.10 |
+| --- | ---: | ---: |
+| Evo brake launch, 0–60 mph | 4.50 s | 4.57 s |
+| Evo 60–0 mph, brakes already applied | 37.58 m | 33.38 m |
+| 60 m circle, original 13.8 m steering lookahead | 0.822 g | 0.885 g |
+| Same sweep, 8.7 m steering lookahead | 0.899 g | 0.962 g |
+| Bumps, 30 km/h target, peak vertical acceleration | 0.545 g | 0.471 g |
+| Bumps, 60 km/h target, peak vertical acceleration | 0.780 g | 0.580 g |
+| Near-unloaded wheel samples at 30 / 60 km/h targets | 204 / 486 | 106 / 269 |
+| Settling time at 30 / 60 km/h targets | 0.375 / 0.358 s | 0.400 / 0.325 s |
+
+The shorter lookahead reduces path drift before the driver crosses the ±2 m boundary. Both directions agree in v0.10. The longer lookahead keeps the original comparison intact. The new teal ring at Cedar Field uses the same three-second signed lateral acceleration average. The UI shows its magnitude.
+
+The damper has a softer rate above 0.22 m/s shaft speed and a progressive stop in the last 20% of travel. Actual entry speeds were 29.2 and 57.6–57.7 km/h. Each wheel below 100 N counts once per physics tick. Settling starts at z = −49 m and ends at the start of 24 quiet ticks with all four wheel loads at least 100 N and stroke changes at most 0.1 mm per tick. The slower run takes three extra ticks to settle.
+
+The controller now releases more of the steering rack on a deliberate countersteer input. In the TC-off coupe a scripted lift and decisive correction after a 14.2° rear slip angle settled in 1.08 s in each direction. A weak correction still allowed a spin. Next compare human feedback on entry braking, mid-corner grip and unwinding the steering after a slide. Continue to distinguish controllability from physical accuracy. See the [Project Chrono overview of tire models](https://api.projectchrono.org/development/wheeled_tire.html) for background on handling models and terrain contact. No new plugin or external code is needed.
+
 ## 2. Make the feedback match the car
 
 After handling sign-off, tie tire sound, road rumble and controller vibration to measured slip and surface changes. Tune camera damping, horizon behaviour and speed cues while preserving independent right-stick orbit. Test if the driver can hear or feel an approaching slide before the car spins. Keep feedback independent of the force calculations.

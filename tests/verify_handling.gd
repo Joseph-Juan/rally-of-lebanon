@@ -40,6 +40,9 @@ func _run() -> void:
 			car.traction_control = false
 			await _power()
 			_check(car.torque_cut == 0.0, "traction control remained active when disabled")
+			for side in [-1, 1]:
+				await _recovery(side, 1.0)
+			await _recovery(1, 0.30)
 			car.traction_control = true
 	if not failed:
 		print("=== ALL HANDLING CHECKS PASSED ===")
@@ -73,6 +76,9 @@ func _check_budget() -> void:
 	for tire in car.tires:
 		if not tire.force.is_finite() or tire.force.length() > tire.capacity + 0.01:
 			_check(false, "contact force exceeds available grip")
+			return
+		if tire.load_n > 1 and (tire.force / tire.limits).length() > 1.0001:
+			_check(false, "combined braking and turning exceeded force ellipse")
 			return
 
 
@@ -175,6 +181,44 @@ func _power() -> void:
 	if car.spec.drivetrain == "RWD":
 		_check(rear > front + 0.01, "missing rear slip under power")
 		_check(rear_angle > front_angle, "expected power oversteer")
+
+
+func _recovery(side: int, correction: float) -> void:
+	await _reset()
+	await _launch(50)
+	car.ext_steer = side * 0.35
+	car.ext_throttle = 0.2
+	for tick in 80:
+		await physics_frame
+	car.ext_throttle = 1.0
+	for tick in 132:
+		await physics_frame
+		_check_budget()
+	var peak := car.angular_velocity.y * side
+	var slip := rad_to_deg(absf(car.tires[2].slip_angle + car.tires[3].slip_angle) * 0.5)
+	var stabilized := 0
+	var opposite := 0.0
+	var largest_slip := slip
+	car.ext_throttle = 0.08
+	for tick in 300:
+		# Simulated driver unwinds the correction as yaw drops. Compare a
+		# decisive correction with an insufficient one on the same slide.
+		car.ext_steer = clampf(-car.angular_velocity.y * correction, -1.0, 1.0)
+		await physics_frame
+		_check_budget()
+		var yaw := car.angular_velocity.y * side
+		largest_slip = maxf(largest_slip, rad_to_deg(absf(car.tires[2].slip_angle)))
+		opposite = minf(yaw, opposite)
+		peak = maxf(yaw, peak)
+		if absf(yaw) > 0.08 or absf(car.tires[2].slip_angle) > 0.04:
+			stabilized = tick + 1
+	if correction < 1.0:
+		print("[RWD] weak correction, peak rear slip %.1f deg" % largest_slip)
+		_check(largest_slip > 30, "weak steering automatically corrected a major slide")
+		return
+	print("[RWD] side %+d rear slip %.1f deg, peak yaw %.2f, reversal %.2f, recovery %.2fs" % [side, slip, peak, opposite, stabilized / 120.0])
+	_check(slip > 8 and peak > 0.6 and peak < 2.5, "expected a controllable slide")
+	_check(stabilized < 240 and opposite > -0.5, "slide failed to settle or snapped the other way")
 
 
 func _loose() -> void:

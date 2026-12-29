@@ -15,6 +15,9 @@ var look_back: bool = false
 var _was_look_back: bool = false
 var _smooth_pos: Vector3 = Vector3.ZERO
 var _smooth_look: Vector3 = Vector3.ZERO
+var _previous_pos: Vector3
+var _previous_look: Vector3
+var _snap_tick := -3
 var _initialized: bool = false
 var _manual_override: bool = false
 var _shake: float = 0.0
@@ -25,6 +28,9 @@ var _orbit_pitch: float = 0.0
 
 
 func _ready() -> void:
+	# This camera runs at render cadence. Sample the same interpolated pose
+	# the renderer uses for the car and avoid interpolating the result twice.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	fov = 66.0
 	near = 0.2
 	far = 3600.0
@@ -52,6 +58,8 @@ func release_cinematic() -> void:
 func snap_to_target() -> void:
 	_manual_override = false
 	_initialized = false
+	_snap_tick = Engine.get_physics_frames()
+	_shake = 0.0
 	_update_follow(1.0)
 
 
@@ -62,8 +70,13 @@ func _process(delta: float) -> void:
 
 
 func _update_follow(delta: float) -> void:
-	var car_pos := target.global_position
-	var fwd := -target.global_transform.basis.z
+	var pose := target.get_global_transform_interpolated()
+	# A reset from the pause menu can occur between ticks. Wait for both
+	# samples to belong to the new location before following their blend.
+	if Engine.get_physics_frames() <= _snap_tick + 2:
+		pose = target.global_transform
+	var car_pos := pose.origin
+	var fwd := -pose.basis.z
 	var flat_fwd := Vector3(fwd.x, 0.0, fwd.z)
 	if flat_fwd.length_squared() < 0.001:
 		flat_fwd = Vector3(0, 0, -1)
@@ -89,8 +102,8 @@ func _update_follow(delta: float) -> void:
 
 	if look_back:
 		if mode == 2 or mode == 3:
-			global_position = target.global_transform * Vector3(0.0, 1.15, 2.22) + jitter * 0.35
-			var rear_look: Vector3 = target.global_transform * Vector3(0.0, 1.02, 20.0)
+			global_position = pose * Vector3(0.0, 1.15, 2.22) + jitter * 0.35
+			var rear_look: Vector3 = pose * Vector3(0.0, 1.02, 20.0)
 			look_at(rear_look, Vector3.UP)
 			fov = 72.0 + spd_t * 8.0
 		else:
@@ -105,16 +118,16 @@ func _update_follow(delta: float) -> void:
 
 	if mode == 2:
 		# Hood / Onboard view
-		global_position = target.global_transform * Vector3(0.0, 1.24, -0.58) + jitter * 0.35
-		var look_pt := target.global_transform * Vector3(0.0, 1.05, -18.0)
+		global_position = pose * Vector3(0.0, 1.24, -0.58) + jitter * 0.35
+		var look_pt := pose * Vector3(0.0, 1.05, -18.0)
 		look_pt = _orbit_onboard_look(look_pt)
 		look_at(look_pt, Vector3.UP)
 		fov = lerpf(fov, 72.0 + spd_t * 10.0, clampf(delta * 5.0, 0.0, 1.0))
 		return
 	elif mode == 3:
 		# Bumper view
-		global_position = target.global_transform * Vector3(0.0, 0.56, -2.18) + jitter * 0.45
-		var look_pt := target.global_transform * Vector3(0.0, 0.52, -20.0)
+		global_position = pose * Vector3(0.0, 0.56, -2.18) + jitter * 0.45
+		var look_pt := pose * Vector3(0.0, 0.52, -20.0)
 		look_pt = _orbit_onboard_look(look_pt)
 		look_at(look_pt, Vector3.UP)
 		fov = lerpf(fov, 78.0 + spd_t * 12.0, clampf(delta * 5.0, 0.0, 1.0))
@@ -130,10 +143,10 @@ func _update_follow(delta: float) -> void:
 		_smooth_look = desired_look
 		_initialized = true
 	else:
-		var pos_alpha := clampf(delta * 9.5, 0.0, 1.0)
-		var look_alpha := clampf(delta * 13.0, 0.0, 1.0)
-		_smooth_pos = _smooth_pos.lerp(desired_pos, pos_alpha)
-		_smooth_look = _smooth_look.lerp(desired_look, look_alpha)
+		_smooth_pos = _follow_moving(_smooth_pos, _previous_pos, desired_pos, delta * 10.5)
+		_smooth_look = _follow_moving(_smooth_look, _previous_look, desired_look, delta * 15.0)
+	_previous_pos = desired_pos
+	_previous_look = desired_look
 
 	var final_pos := _smooth_pos
 	var final_look := _smooth_look
@@ -149,6 +162,15 @@ func _update_follow(delta: float) -> void:
 	look_at(final_look, Vector3.UP)
 	var target_fov := (64.0 if mode == 0 else 68.0) + spd_t * 11.0
 	fov = lerpf(fov, target_fov, clampf(delta * 4.5, 0.0, 1.0))
+
+
+# Exact first-order response to a target moving between two frame samples.
+# This keeps a constant chase gap at constant speed even as frame time varies.
+static func _follow_moving(current: Vector3, previous: Vector3, next: Vector3, step: float) -> Vector3:
+	if step < 0.0001:
+		return current
+	var alpha := 1.0 - exp(-step)
+	return current.lerp(previous, alpha) + (next - previous) * (1.0 - alpha / step)
 
 
 ## Turns the onboard "head" by the orbit yaw/pitch around the camera position.

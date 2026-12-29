@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely as geo
+from scipy.ndimage import gaussian_filter1d
 from scipy.spatial import cKDTree
 
 TILE = Path(__file__).resolve().parents[1] / "data/tiles/zan_0_0"
@@ -24,7 +25,27 @@ def triangles(region):
     return xy
 
 
-def smooth_grades(roads):
+def smooth_grades(roads, guardrails):
+    # SS1 samples are ~5 m apart. Soften isolated elevation steps over one
+    # sample, preserving the launch and finish and limiting shifts near props.
+    for road in roads:
+        if not road["is_ss1"]:
+            continue
+        points = np.asarray(road["points"])
+        heights = points[:, 1]
+        rise = (gaussian_filter1d(heights, 1.0) - heights).clip(-0.18, 0.18)
+        rise[:2] = rise[-2:] = 0
+        heights += rise
+        road["points"] = points
+
+        # Carry the same correction to the offset rail posts before clipping.
+        tree = cKDTree(points[:, ::2])
+        for rail in guardrails:
+            _, indices = tree.query(np.asarray(rail)[:, ::2])
+            for post, delta in zip(rail, rise[indices]):
+                post[1] += float(delta)
+
+
     # Some short OSM connectors were independently seated at very different
     # heights. Distribute those steps over the approaches, keeping SS1 fixed.
     pts = np.concatenate([r["points"] for r in roads])
@@ -55,6 +76,9 @@ def grade(roads, xz):
         p = np.asarray(road["points"])[:, [0, 2, 1]]
         p[:, 2] += 0.20 if road["is_ss1"] else 0.16
         tangent = np.gradient(p, axis=0)
+        if road["is_ss1"]:
+            # Soften heading steps that twist the deck across tight bends.
+            tangent[:, :2] = gaussian_filter1d(tangent[:, :2], 1.0, axis=0)
         norm = np.linalg.norm(tangent[:, :2], axis=1).clip(0.01)
         centers.extend(p)
         slopes.extend(tangent[:, :2] / norm[:, None] *
@@ -121,7 +145,7 @@ def main():
     original = ground.copy()
     data = json.loads((TILE / "roads.json").read_text(encoding="utf-8"))
     roads = data["roads"]
-    smooth_grades(roads)
+    smooth_grades(roads, data["ss1"]["guardrails"])
     lines = [geo.LineString(np.array(r["points"])[:, ::2]) for r in roads]
     sheets = [l.buffer(r["width"] * 0.5, quad_segs=5) for l, r in zip(lines, roads)]
     # Round sharp inside corners so the intersection has an actual turning apron.

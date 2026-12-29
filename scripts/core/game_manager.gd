@@ -162,6 +162,8 @@ func _maybe_auto_calibrate() -> void:
 
 func _build_ghost_marker() -> void:
 	ghost_mesh = Node3D.new()
+	# The replay samples are already interpolated from the render clock.
+	ghost_mesh.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	ghost_mesh.name = "BestGhost"
 	ghost_mesh.visible = false
 	var mi := MeshInstance3D.new()

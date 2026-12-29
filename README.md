@@ -8,7 +8,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start & 1-Click Cloud Updates (v0.10)
+## Quick Start & 1-Click Cloud Updates (v0.11)
 
 1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
 2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
@@ -23,6 +23,8 @@ Built as a modular **Lebanon Driving Platform**:
 Open the pause menu with **Start** or **Esc**. Press **Test car** to cycle between the Evo VIII (AWD), Hatch 1.6 (FWD) and Coupe 2.4 (RWD). Choose **Test Circuit**, **Restart SS1** or **Switch to Free Roam** to drive the selected car. **Resume Driving** keeps the current car. Best times and ghosts are separate for each prototype.
 
 All three use the same Evo body for now. Traction control defaults on and can be switched off in the menu. Simplified ABS remains active on the foot brake. The handbrake can lock the rear wheels. See the [development plan](ROADMAP.md) for the driving tests, measurements and goals.
+
+In v0.11 the front wheels respond sooner when you ease off deep countersteer. Try the Evo at Cedar Field, then unwind the stick as the car straightens. Holding opposite lock too long can still send the car into a slide the other way. All three cars use the same steering update on Zane, where the road surface and camera motion are smoother.
 
 ## Testing grip and suspension
 
@@ -83,7 +85,7 @@ L3 (left stick click) has no driving action in Your Layout. Setup includes it fo
 
 ---
 
-## What's Inside (v0.10)
+## What's Inside (v0.11)
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
 The game loads prebuilt local data. Scenery follows the available maps, with estimated details where coverage is incomplete.
@@ -163,6 +165,8 @@ godot4 --headless --audio-driver Dummy --path . --script res://tests/verify_simu
 
 # Flat handling checks and full SS1 drives with each car
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_handling.gd
+godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_recovery.gd
+godot4 --headless --audio-driver Dummy --path . --fixed-fps 55 --script res://tests/verify_camera.gd
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_stage_drive.gd
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_airfield.gd
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_bumps.gd

@@ -39,8 +39,10 @@ func _drive() -> bool:
 	var index := 1
 	var max_error := 0.0
 	var peak := 0.0
+	var peak_vertical := 0.0
 	for tick in 36000:
 		await physics_frame
+		peak_vertical = maxf(peak_vertical, absf(car.vertical_g))
 		if tick % 4 != 0:
 			continue
 		var pos := car.position
@@ -55,6 +57,10 @@ func _drive() -> bool:
 			push_error("Off course %s at %d, error %.2f, speed %.1f" % [car.spec.drivetrain, index, error, car.speed_kmh])
 			return false
 		if index >= path.size() - 2 and pos.distance_to(path[-1]) < 3.0:
+			print("[%s] SS1 peak vertical acceleration %.3f g" % [car.spec.drivetrain, peak_vertical])
+			if car.spec.drivetrain == "AWD" and peak_vertical > 0.60:
+				push_error("Excessive vertical jolt on the conservative SS1 drive")
+				return false
 			print("[%s] SS1 complete in %.1fs, peak %.1f km/h, max centerline distance %.2fm" % [car.spec.drivetrain, tick / 120.0, peak, max_error])
 			return true
 		# Pure pursuit with a velocity-dependent lookahead and an early lift

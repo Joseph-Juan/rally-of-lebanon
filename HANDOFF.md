@@ -9,7 +9,13 @@
 - **Playable release on main:** `v0.11`, build 12, merge commit `aa05300`
 - **Active WIP:** None. Retained `wip/v0.11-recovery` at `4f903b9` after merging.
 
-## Current priority — player feedback on v0.11
+## Current priority — before v0.12
+- The player wants full simulation depth across the reference games' driving systems. Track simplifications as open work. Preserve realistic limits and use the [Turn 1 baseline](ROADMAP.md#cedar-field-turn-1-baseline-before-v012) when evaluating changes. They report persistent high-speed understeer, especially on the first circuit turn. Assumed Cedar Field. No exact player speed, throttle trace or car confirmed.
+- Added `tests/measure_turn_one.gd` in `99b793b`. Godot 4.8 editor import, simulation and 18 Turn 1 runs passed on Windows with simulated stick and trigger inputs. At a 95 km/h target all cars stayed within 1.9 m of the guide. At 110 all ran over 10 m wide. The Evo went off tarmac on full R2 from a 94.4 km/h entry. Following the cue with a 0.4 s brake delay kept all cars within 2.7 m. No gameplay edits or build bump.
+- Independent flat tarmac check, Evo TC on, external steering swept from zero to full right over 14 s at controlled speed, no line follower. One-second distance divided by velocity heading change gave a minimum radius of 70.9 m at 95 km/h and 93.9 m at 110. At 110 the radius stopped shrinking around 6–7° steering and reached 94.7 m at full 9.55°. The guide needs about 80 m. This supports tire saturation, without establishing real-world calibration. Compare steering and slip traces at matched speeds before changing tire grip. Keep the slalom on the plan.
+- The player authorizes offloading work to Antigravity. The installed desktop app has the remote Rally of Lebanon project and Orchestrator (Carbon). Use separate scoped tasks, keep a single owner for each edit and avoid simultaneous changes on main.
+
+## Prior v0.11 release and benchmarks
 - The player wants ongoing comparisons with well-documented games and real cars. Keep the [reference comparison and Evo scorecard](ROADMAP.md#how-far-are-we-from-the-references) current. Recommended next test is the MotorTrend 600 ft slalom, with cones every 100 ft and a published Evo result of 71.4 mph. Record clean runs in both directions and steering reversal traces before changing handling. No slalom has been built yet.
 - Verified the live build 12 offer from a simulated v0.10 client, extracted the GitHub archive, compared files and passed a fresh Godot 4.8 import and simulation check. Follow-up `82c3fcc` adds developer measurements and documentation only. Quarter mile with TC off was 13.238 s at 103.09 mph. Editor, simulation and measurement checks passed again. No further player update needed.
 - The player wants realistic handling. Ask how the Evo feels unwinding a fast slide on throttle, whether Zane still jitters, and if so which camera and part of the road. Same car physics on Zane and Cedar Field. Wait for feedback before adding assists or changing tire forces. See [ROADMAP.md](ROADMAP.md) for test details.
@@ -76,6 +82,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2026-12-29 — ChatGPT** recorded the simulation depth goal and investigated Turn 1 understeer with the new `99b793b` developer test. v0.11 build 12 remains current.
 - **2026-12-29 — ChatGPT** added the GT7, DiRT Rally 2.0 and LibreRally comparison and repeatable quarter-mile check in `82c3fcc`. Playable version remains v0.11.
 - **2026-12-29 — ChatGPT** released v0.11 build 12 in `4f903b9`, merged as `aa05300`. Improved steering return, Zane road grades and camera motion. Added AWD recovery, SS1 ride and camera regression checks.
 - **2026-12-29 — ChatGPT:** Recorded v0.10 feedback, AWD slide timing, repeated vertical acceleration peaks on Zane and synthetic chase camera checks. No gameplay changes.

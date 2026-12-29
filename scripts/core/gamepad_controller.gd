@@ -488,7 +488,7 @@ func _read_logical_raw(key: String, dev: int) -> float:
 		elif t == "axis":
 			var aidx: int = int(d.get("axis", -1))
 			if pressure.available() and aidx in [4, 5]:
-				best = maxf(best, pressure.pedals[aidx - 4])
+				best = maxf(best, pressure.mapped(aidx - 4))
 				continue
 			var dir_sign: float = float(d.get("dir", 1.0))
 			if aidx >= 0:
@@ -499,7 +499,7 @@ func _read_logical_raw(key: String, dev: int) -> float:
 		elif t == "axis_full":
 			var aidx2: int = int(d.get("axis", -1))
 			if pressure.available() and aidx2 in [4, 5]:
-				best = maxf(best, pressure.pedals[aidx2 - 4])
+				best = maxf(best, pressure.mapped(aidx2 - 4))
 				continue
 			var rest_val: float = float(d.get("rest", -1.0))
 			if aidx2 >= 0:
@@ -767,6 +767,25 @@ func stop_vibration() -> void:
 	_is_vibrating = false
 
 
+func set_pedal_midpoint(reset: bool = false) -> String:
+	if reset:
+		pressure.midpoint = Vector2(0.5, 0.5)
+		_save_prefs()
+		return "Linear response restored"
+	if not pressure.available():
+		return "Connect the GUO HUA analog pad"
+	var saved := PackedStringArray()
+	for axis in 2:
+		var value := pressure.pedals[axis]
+		if value >= 0.08 and value <= 0.92:
+			pressure.midpoint[axis] = value
+			saved.append("L2" if axis == 0 else "R2")
+	if saved.is_empty():
+		return "Hold one trigger halfway, then select again"
+	_save_prefs()
+	return "Set %s to 50%%" % " + ".join(saved)
+
+
 func _save_prefs() -> void:
 	var f: FileAccess = FileAccess.open(PREFS_SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -775,6 +794,8 @@ func _save_prefs() -> void:
 		"v": PREFS_FORMAT_VERSION,
 		"layout": int(layout),
 		"vibration_enabled": vibration_enabled,
+		"guo_hua_l2_half": pressure.midpoint.x,
+		"guo_hua_r2_half": pressure.midpoint.y,
 	}))
 	f.close()
 
@@ -790,6 +811,8 @@ func _load_prefs() -> void:
 	if typeof(parsed) == TYPE_DICTIONARY:
 		var d: Dictionary = parsed as Dictionary
 		vibration_enabled = bool(d.get("vibration_enabled", true))
+		pressure.midpoint.x = clampf(float(d.get("guo_hua_l2_half", 0.5)), 0.08, 0.92)
+		pressure.midpoint.y = clampf(float(d.get("guo_hua_r2_half", 0.5)), 0.08, 0.92)
 		# Layout prefs from older versions are ignored so "Your Layout" becomes the default
 		if int(d.get("v", 0)) >= PREFS_FORMAT_VERSION:
 			var lay_i: int = int(d.get("layout", int(Layout.YOUR_LAYOUT)))

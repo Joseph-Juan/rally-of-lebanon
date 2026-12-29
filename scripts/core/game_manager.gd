@@ -9,6 +9,17 @@ extends Node3D
 
 enum Mode { RALLY, FREE_ROAM, AIRFIELD }
 var airfield: TestAirfield
+var bump_test := false
+var braking_m := 0.0
+var _brake_active := false
+var _last_speed := 0.0
+var _last_ground_pos := Vector2.ZERO
+var line_enabled := true
+var circuit_line: RacingLine
+var stage_line: RacingLine
+var climate := 0
+const AIR := [22.0, 4.0, 36.0]
+const ROAD := [30.0, 6.0, 52.0]
 const QUALITY_NAMES := ["LOW", "MEDIUM", "HIGH"]
 const BEST_TIME_PATH := "user://zan_ss1_physics2_car%d_best.json"
 var active_car_index: int = 0
@@ -226,11 +237,17 @@ func start_free_roam(car_index: int = active_car_index) -> void:
 	_show_toast("Free Roam (M to switch) • " + _car_label())
 
 
-func start_airfield(car_index: int = active_car_index) -> void:
+func start_airfield(car_index: int = active_car_index, bumps: bool = false) -> void:
 	select_car(car_index)
 	if not airfield:
 		airfield = TestAirfield.new()
 		add_child(airfield)
+		circuit_line = RacingLine.new()
+		airfield.add_child(circuit_line)
+		circuit_line.setup(airfield.route)
+	bump_test = bumps
+	vehicle.air_c = AIR[climate]
+	vehicle.road_c = ROAD[climate]
 	world.visible = false
 	airfield.visible = true
 	mode = Mode.AIRFIELD
@@ -240,24 +257,83 @@ func start_airfield(car_index: int = active_car_index) -> void:
 	countdown_timer = 0.0
 	finish_banner_timer = 0.0
 	vehicle.frozen_for_countdown = false
-	airfield.reset_run(vehicle)
+	_reset_test()
 	cam.snap_to_target()
-	_show_toast("Straight for a lap   •   First left for the skid pad")
+	_show_toast("Bump test   •   Compare passes at 30 and 60 km/h" if bumps else "Straight for a lap   •   First left for the skid pad")
+
+
+func _reset_test() -> void:
+	braking_m = 0.0
+	_last_speed = 0.0
+	_brake_active = false
+	airfield.reset_run(vehicle)
+	if bump_test:
+		var pose := airfield.bump_spawn()
+		vehicle.reset_to_pose(pose.origin, pose.basis.get_euler().y)
+	_update_line()
 
 
 func _leave_airfield() -> void:
+	bump_test = false
+	vehicle.air_c = AIR[0]
+	vehicle.road_c = ROAD[0]
 	if airfield:
 		airfield.visible = false
 	world.visible = true
 
 
 func _physics_process(delta: float) -> void:
+	if stage_line == null and world and vehicle:
+		# The baked asphalt sits above the surveyed centerline. Sample actual
+		# collision height once after the physics space becomes available.
+		var points: Array[Vector3] = []
+		var space := get_world_3d().direct_space_state
+		for p in world.ss1_points:
+			var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP, p - Vector3.UP, 1, [vehicle.get_rid()])
+			var hit := space.intersect_ray(ray)
+			points.append(hit.get("position", p + Vector3.UP * 0.2))
+		stage_line = RacingLine.new()
+		world.add_child(stage_line)
+		stage_line.setup_stage(points)
 	if mode == Mode.AIRFIELD and not get_tree().paused:
 		var p := vehicle.position - TestAirfield.ORIGIN
 		if absf(p.x) > 330.0 or absf(p.z) > 420.0 or p.y < -4.0:
 			reset_car_to_road()
 		else:
 			airfield.tick(vehicle, delta)
+			_measure_braking(p)
+
+
+func _measure_braking(pos: Vector3) -> void:
+	var ground_pos := Vector2(pos.x, pos.z)
+	var speed := vehicle.linear_velocity.length() * 3.6
+	var distance := ground_pos.distance_to(_last_ground_pos)
+	if _last_speed >= 100 and speed < 100 and vehicle.brake_in > 0.1 and vehicle.forward_speed > 0:
+		braking_m = distance * (100 - speed) / (_last_speed - speed)
+		_brake_active = true
+	elif _brake_active:
+		braking_m += distance
+		if speed < 0.2:
+			_brake_active = false
+		elif vehicle.brake_in < 0.05 or vehicle.throttle_in > 0.1:
+			braking_m = 0.0
+			_brake_active = false
+	_last_speed = speed
+	_last_ground_pos = ground_pos
+
+
+func _update_line() -> void:
+	if stage_line:
+		stage_line.visible = line_enabled and mode == Mode.RALLY and not stage_finished
+	if circuit_line:
+		circuit_line.visible = line_enabled and mode == Mode.AIRFIELD and not bump_test and not airfield.on_bumps(vehicle.position)
+	var guide := circuit_line if mode == Mode.AIRFIELD else stage_line
+	if not guide or not guide.visible:
+		return
+	var grip := 1.0
+	for tire in vehicle.tires:
+		grip = minf(grip, tire.grip_scale())
+	guide.guide(guide.to_local(vehicle.global_position), -vehicle.basis.z, vehicle.speed_mps, grip * vehicle.spec.mu_tarmac)
 
 
 func toggle_mode() -> void:
@@ -284,9 +360,9 @@ func cycle_quality() -> String:
 
 func reset_car_to_road() -> void:
 	if mode == Mode.AIRFIELD:
-		airfield.reset_run(vehicle)
+		_reset_test()
 		cam.snap_to_target()
-		_show_toast("Back on the launch grid")
+		_show_toast("Back at the bump test" if bump_test else "Back on the launch grid")
 		return
 	var nearest := world.get_nearest_ss1_pose(vehicle.global_position)
 	vehicle.reset_to_pose(nearest["pos"], nearest["yaw"])
@@ -372,6 +448,7 @@ func _process(delta: float) -> void:
 
 	if mode == Mode.RALLY:
 		_update_rally_stage(delta)
+	_update_line()
 
 
 func _update_rally_stage(delta: float) -> void:

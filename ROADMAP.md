@@ -42,6 +42,22 @@ The full-stage test drives conservatively with a peak around 53 km/h. It checks 
 
 The player requested a repeatable test circuit. Cedar Field isolates cornering and launches from Zane's elevation changes. Try a brake launch, circles in both directions and a corner exit on the same line in all three cars. Compare with and without traction control. Keep Zane as the bumpy-road regression. Check the on-screen pedal percentages before tuning around the controller. Keep 1B and 1C open for driver feedback on the transition between grip and sliding.
 
+### v0.9 comparison protocol
+
+Use the same car, assists, surface, air/road preset, tire starting state and input script. Log the error for each maneuver separately. The first real-world reference is [MotorTrend's 2003 Evolution long-term test](https://www.motortrend.com/reviews/2003-mitsubishi-lancer-evolution-3). Reproduce the simulated column with `tests/measure_evo.gd` at 120 Hz on flat dry tarmac with TC on, 22°C air and 30°C road.
+
+| Check | Production Evo reference | AWD prototype | Interpretation |
+| --- | ---: | ---: | --- |
+| 0–60 mph | 4.6 s | 4.50 s | Game starts timing at brake release after a one-second rev hold. Launch and rollout procedures may differ. |
+| Braking 60–0 mph | 106 ft (32.31 m) | 37.58 m | Game crosses 60 mph under full braking and ends below 0.05 m/s. Inspect load transfer, ABS and brake bias before tuning grip. |
+| Lateral acceleration | 0.96 g skidpad | 0.822 g in each direction | Game uses the best three-second average during a 60 m radius speed sweep within ±2 m. A directional comparison only. The controller and trajectory affect this number. |
+
+These numbers compare a road test with a rally prototype of different mass, gearing, tires and surface. Avoid fitting one grip multiplier to three results. Next, record yaw rate, front/rear slip, steering input and recovery after a lift on a matched bend. Compare bump runs at equal speeds by wheel contact loss, peak compression, acceleration and settling time. Find matched physical data before treating those trends as validated.
+
+The thermal model estimates separate tread and core temperatures per tire from slip work, rolling losses, air and road exchange. Temperature scales tire force capacity. The dry working window and thermal constants are tuning assumptions. Pressure, tread wear, track evolution and weather changes are outside this test. The racing line uses a smoothed corridor, curvature limits and a backward braking pass. Advisory limits assume dry roads and simplify slope, combined braking and turning, and driver reaction. Recheck at rally speed with the player.
+
+Research references include [FTire thermal modeling](https://www.cosin.eu/wp-content/uploads/ftire_model.pdf), [LibreRally tire simulation](https://github.com/LibreRally/LibreRally/blob/main/LibreRally/Vehicle/Physics/TyreModel.cs) and [TUM trajectory planning helpers](https://github.com/TUMFTM/trajectory_planning_helpers). The game uses its existing Godot tire solver and road geometry with original GDScript for these additions.
+
 ## 2. Make the feedback match the car
 
 After handling sign-off, tie tire sound, road rumble and controller vibration to measured slip and surface changes. Tune camera damping, horizon behaviour and speed cues while preserving independent right-stick orbit. Test if the driver can hear or feel an approaching slide before the car spins. Keep feedback independent of the force calculations.

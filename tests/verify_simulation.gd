@@ -304,7 +304,7 @@ func _physics_process(_delta: float) -> bool:
 			_gm.gamepad.poll_frame(0.016, false, false)
 
 			# Check built-in CloudUpdater manifest & ZIP extraction
-			if _gm.updater == null or _gm.updater.local_build != 9 or _gm.updater.local_version != "v0.8":
+			if _gm.updater == null or _gm.updater.local_build != 10 or _gm.updater.local_version != "v0.9":
 				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
 					_gm.updater.local_build if _gm.updater else -1,
 					_gm.updater.local_version if _gm.updater else "null"
@@ -403,8 +403,36 @@ func _check_car_menu() -> void:
 	menu.handle_pad_nav(false, false, true)
 	if _gm.mode != GameManager.Mode.AIRFIELD or _gm.world.visible or car.position.x < 3900.0:
 		_fail("Airfield entry failed")
+	if _gm.circuit_line.cue != "GO":
+		_fail("No circuit guidance at the grid")
+	menu._btn_line.pressed.emit()
+	_gm._update_line()
+	if _gm.circuit_line.visible:
+		_fail("Racing line did not turn off")
+	menu._btn_line.pressed.emit()
+	car.forward_speed = 27
+	car.brake_in = 1
+	car.linear_velocity = Vector3.FORWARD * (105.0 / 3.6)
+	_gm._measure_braking(Vector3.ZERO)
+	car.linear_velocity = Vector3.FORWARD * (95.0 / 3.6)
+	_gm._measure_braking(Vector3.FORWARD * 10)
+	car.linear_velocity = Vector3.ZERO
+	_gm._measure_braking(Vector3.FORWARD * 45)
+	if absf(_gm.braking_m - 40.0) > 0.01 or _gm._brake_active:
+		_fail("100–0 threshold interpolation failed")
 	_gm.reset_car_to_road()
+	_gm.climate = 1
+	menu.toggle_pause()
+	menu._btn_bumps.pressed.emit()
+	if not _gm.bump_test or not _gm.airfield.on_bumps(car.position) or car.tires[0].tread_c != 4.0 or _gm.circuit_line.visible:
+		_fail("Cold bump test start or advisory visibility")
+	_gm.reset_car_to_road()
+	if not _gm.airfield.on_bumps(car.position):
+		_fail("Bump test reset failed")
+	_gm.climate = 0
 	_gm.start_free_roam()
+	if car.air_c != 22 or car.tires[0].tread_c != 22:
+		_fail("Test temperature leaked into Zane")
 	if _gm.airfield.visible or not _gm.world.visible or car.position.x > 1100.0:
 		_fail("Free Roam did not restore Zane")
 	_gm.select_car(0)

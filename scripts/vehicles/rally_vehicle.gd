@@ -47,6 +47,12 @@ var is_reversing: bool = false
 var backfire_timer: float = 0.0
 
 var tires: Array[RallyTire] = []
+var air_c := 22.0
+var road_c := 30.0
+var vertical_g := 0.0
+var peak_bump_g := 0.0
+var peak_travel_mm := 0.0
+var _settling := 0.0
 var wheel_hits: Array[Dictionary] = []
 var wheel_local_pos: Array[Vector3] = []
 var wheel_compression: Array[float] = [0.0, 0.0, 0.0, 0.0]
@@ -146,8 +152,13 @@ func set_car(new_spec: CarSpec) -> void:
 
 func _reset_wheels() -> void:
 	tires.clear()
+	_settling = 0.65
+	peak_bump_g = 0.0
+	peak_travel_mm = 0.0
 	for i in 4:
 		tires.append(RallyTire.new())
+		tires[i].tread_c = air_c
+		tires[i].core_c = air_c
 		wheel_spin_angle[i] = 0.0
 	_hill_hold = true
 	torque_cut = 0.0
@@ -223,6 +234,11 @@ func _physics_process(delta: float) -> void:
 	var local_accel := global_transform.basis.inverse() * accel
 	lateral_g = clampf(local_accel.x / 9.81, -4.0, 4.0)
 	longitudinal_g = clampf(-local_accel.z / 9.81, -4.0, 4.0)
+	vertical_g = accel.y / 9.81
+	_settling -= delta
+	if _settling <= 0.0:
+		peak_bump_g = maxf(peak_bump_g, absf(vertical_g))
+		peak_travel_mm = maxf(peak_travel_mm, float(wheel_compression.max()) * 1000.0)
 
 
 func _read_inputs(delta: float) -> void:
@@ -553,7 +569,7 @@ func _apply_suspension_and_tires(delta: float) -> void:
 		brake *= spec.wheel_radius * 0.5
 		var hit := wheel_hits[i]
 		if not hit["grounded"]:
-			tire.step(spec, delta, Vector2.ZERO, 0, 0, 0, drive[i], brake, false)
+			tire.step(spec, delta, Vector2(speed_mps, 0), 0, 0, 0, drive[i], brake, false, air_c, road_c)
 			wheel_spin_angle[i] -= tire.omega * delta
 			wheel_dust[i].emitting = false
 			continue
@@ -576,7 +592,7 @@ func _apply_suspension_and_tires(delta: float) -> void:
 			mu = spec.mu_dirt
 			rolling = spec.rolling_resist_dirt
 		var load_n := normal_loads[i]
-		tire.step(spec, delta, local, load_n, mu, rolling, drive[i], brake, not rear_lock)
+		tire.step(spec, delta, local, load_n, mu, rolling, drive[i], brake, not rear_lock, air_c, road_c)
 		if holding:
 			var slope := Vector2(forward.y, right.y) * load_n / maxf(normal.y, 0.5)
 			tire.force = (slope - local * 6500.0).limit_length(tire.capacity)

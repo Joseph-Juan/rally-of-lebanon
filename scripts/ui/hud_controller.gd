@@ -32,6 +32,8 @@ var _boost_bar: ColorRect
 var _minimap: Control
 var _test_panel: PanelContainer
 var _test_readout: Label
+var _wheel_table: WheelTable
+var _guide_label: Label
 var _top_box: VBoxContainer
 
 
@@ -78,7 +80,13 @@ func _build_ui() -> void:
 	_test_readout = Label.new()
 	_test_readout.add_theme_font_size_override("font_size", 14)
 	_test_readout.add_theme_color_override("font_color", Color("dbfffa"))
-	_test_panel.add_child(_test_readout)
+	var test_box := VBoxContainer.new()
+	_test_panel.add_child(test_box)
+	test_box.add_child(_test_readout)
+	_wheel_table = WheelTable.new()
+	_wheel_table.car = vehicle
+	_wheel_table.custom_minimum_size = Vector2(214, 161)
+	test_box.add_child(_wheel_table)
 	_test_panel.hide()
 
 	# --- Top-Center: Stage Header + Timer ---
@@ -111,6 +119,10 @@ func _build_ui() -> void:
 	_lbl_progress.add_theme_font_size_override("font_size", 13)
 	_lbl_progress.add_theme_color_override("font_color", Color(0.84, 0.87, 0.90))
 	t_vbox.add_child(_lbl_progress)
+	_guide_label = Label.new()
+	_guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_guide_label.add_theme_font_size_override("font_size", 17)
+	t_vbox.add_child(_guide_label)
 
 	# Co-driver Pacenote Callout Banner
 	_pacenote_panel = PanelContainer.new()
@@ -174,7 +186,7 @@ func _build_ui() -> void:
 	cluster.anchor_left = 1.0; cluster.anchor_right = 1.0
 	cluster.anchor_top = 1.0; cluster.anchor_bottom = 1.0
 	cluster.offset_left = -255; cluster.offset_right = -18
-	cluster.offset_top = -148; cluster.offset_bottom = -18
+	cluster.offset_top = -169; cluster.offset_bottom = -18
 	cluster.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.10, 0.82), Color(0.84, 0.14, 0.16, 0.85)))
 	_hud_root.add_child(cluster)
 
@@ -259,7 +271,15 @@ func _process(_delta: float) -> void:
 	if vehicle.spec.max_boost_bar == 0.0:
 		_lbl_boost.text = "NATURALLY ASPIRATED    %s" % vehicle.primary_surface.to_upper()
 
-	_test_panel.visible = gm.mode == GameManager.Mode.AIRFIELD
+	_test_panel.visible = not gm.menu.is_open() and (gm.mode == GameManager.Mode.AIRFIELD or _show_telemetry)
+	_test_readout.visible = gm.mode == GameManager.Mode.AIRFIELD
+	if _test_panel.visible:
+		_wheel_table.queue_redraw()
+	var guide := gm.circuit_line if gm.mode == GameManager.Mode.AIRFIELD else gm.stage_line
+	_guide_label.visible = guide != null and guide.is_visible_in_tree() and not guide.cue.is_empty()
+	if _guide_label.visible:
+		_guide_label.text = "%s    •    %d km/h" % [guide.cue, roundi(guide.target_kmh)]
+		_guide_label.add_theme_color_override("font_color", Color("ff6066") if guide.cue == "BRAKE" else (Color("ffcf59") if guide.cue == "LIFT" else Color("69e8b6")))
 	if gm.mode == GameManager.Mode.AIRFIELD:
 		var site := gm.airfield
 		_lbl_timer.text = "CEDAR FIELD    %s" % (GameManager.format_time(site.lap) if site.running else "TEST CIRCUIT")
@@ -267,6 +287,9 @@ func _process(_delta: float) -> void:
 			GameManager.format_time(site.last) if site.last else "—",
 			GameManager.format_time(site.best) if site.best else "—"]
 		var status := "TC ON" if vehicle.traction_control else "TC OFF"
+		if gm.bump_test or site.on_bumps(vehicle.position):
+			_lbl_timer.text = "CEDAR FIELD    BUMP TEST"
+			_lbl_progress.text = "PEAK   %.2f g vertical     •     %d mm compression" % [vehicle.peak_bump_g, roundi(vehicle.peak_travel_mm)]
 		if vehicle.torque_cut > 0.08:
 			status = "TC ACTIVE"
 		var pressure := gm.gamepad.pressure.available()
@@ -277,6 +300,7 @@ func _process(_delta: float) -> void:
 			"%.2fs" % site.sprint if site.sprint > 0 else "—", status,
 			"ANALOG   L2 / R2" if pressure and gm.gamepad.layout != GamepadController.Layout.GT6_DEFAULT else "PEDAL INPUT",
 			roundi(pedals.throttle * 100), roundi(pedals.brake * 100), vehicle.grip_status()]
+		_test_readout.text += "\n100–0     %s" % ("%.1f m" % gm.braking_m if gm.braking_m > 0 else "—")
 	elif gm.mode == GameManager.Mode.RALLY:
 		_lbl_timer.text = "SS1  %s" % GameManager.format_time(gm.stage_time)
 		var pct := clampf(gm.current_dist_m / maxf(1.0, world.ss1_length_m) * 100.0, 0.0, 100.0)
@@ -338,8 +362,39 @@ func _process(_delta: float) -> void:
 		_lbl_hint.text = "WASD Drive  •  Space E-Brake  •  C Cam  •  B Look Back  •  H Lights  •  T Time  •  V Mute  •  M Mode  •  R Reset  •  Esc Menu"
 
 	if gm.mode == GameManager.Mode.AIRFIELD:
-		_lbl_hint.text = "Hold brake + gas, release brake to launch   •   Left to skid pad   •   Hold Select / R to reset   •   Start / Esc for car and traction control"
+		_lbl_hint.text = "Left to skid pad   •   Hold Select / R to reset   •   Start / Esc for cars, test conditions and racing line"
+		if gm.bump_test:
+			_lbl_hint.text = "Drive straight over the bumps   •   Compare 30 and 60 km/h   •   Hold Select / R to repeat   •   Start / Esc for other tests"
 	_minimap.queue_redraw()
+
+
+class WheelTable extends Control:
+	var car: RallyVehicle
+	const LABEL := Color("a0b9ca")
+	const VALUE := Color("ecf5fa")
+
+	func _cell(x: float, y: float, value: String, tint: Color = VALUE) -> void:
+		draw_string(ThemeDB.fallback_font, Vector2(x, y), value, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, tint)
+
+	func _draw() -> void:
+		if car == null or car.tires.size() != 4:
+			return
+		draw_line(Vector2(0, 3), Vector2(214, 3), Color("395162"))
+		_cell(0, 22, "AIR  %d°C     ROAD  %d°C" % [car.air_c, car.road_c], LABEL)
+		_cell(32, 44, "RPM", LABEL)
+		_cell(91, 44, "TIRE", LABEL)
+		_cell(146, 44, "SPRING", LABEL)
+		for i in 4:
+			var wheel := car.tires[i]
+			var y := 64 + 22 * i
+			var temp := wheel.tread_c
+			var tint := Color("84caff") if temp < 32 else (Color("ff8261") if temp > 90 else Color("71eabb"))
+			_cell(0, y, ["FL", "FR", "RL", "RR"][i], LABEL)
+			_cell(32, y, str(roundi(wheel.omega * 60 / TAU)))
+			_cell(91, y, "%d°C" % roundi(temp), tint)
+			_cell(146, y, "%d mm" % roundi(car.wheel_compression[i] * 1000.0) if wheel.load_n > 0 else "AIR")
+			draw_rect(Rect2(146, y + 2, 62 * car.wheel_compression[i] / car.spec.max_compression, 2), Color("65dfc8"))
+		_cell(0, 155, "SIDE  %.2f g    UP  %+.2f g" % [absf(car.lateral_g), car.vertical_g], LABEL)
 
 
 static func _make_panel_style(bg: Color, border: Color) -> StyleBoxFlat:
@@ -382,6 +437,7 @@ class MinimapCanvas extends Control:
 			var track := transform2 * gm.airfield.route
 			var pad := transform2 * TestAirfield.PAD
 			draw_polyline(transform2 * gm.airfield.access, Color("57c6bc"), 2.5, true)
+			draw_polyline(transform2 * PackedVector2Array([Vector2(7, 216), Vector2(TestAirfield.BUMP_X, 185), Vector2(TestAirfield.BUMP_X, -145)]), Color("ffbe4d"), 2.5, true)
 			draw_circle(pad, 90 * zoom, Color("255b63"))
 			for radius in [30, 60, 82]:
 				draw_arc(pad, radius * zoom, 0, TAU, 60, Color("73dbcf"), 1.3, true)

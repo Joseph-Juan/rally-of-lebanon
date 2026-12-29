@@ -21,6 +21,7 @@ func _run() -> void:
 	car = RallyVehicle.new()
 	car.use_external_input = true
 	root.add_child(car)
+	_meter()
 	await _pressure()
 	for index in CarSpec.CAR_COUNT:
 		car.set_car(CarSpec.create_for_index(index))
@@ -30,6 +31,24 @@ func _run() -> void:
 	if not failed:
 		print("=== ALL AIRFIELD CHECKS PASSED ===")
 	quit(1 if failed else 0)
+
+
+func _meter() -> void:
+	var meter := field.skid
+	var radius := Vector2(60, 0)
+	var along := Vector2(0, 20)
+	for i in 359:
+		meter.sample(radius, along, 0.85)
+	_check(meter.best_g == 0, "incomplete window scored")
+	meter.sample(Vector2(63, 0), along, 1.0)
+	_check(meter.count == 0, "outside ring")
+	for i in 360:
+		meter.sample(radius, along, 0.75)
+	_check(is_equal_approx(meter.best_g, 0.75), "incorrect sustained g")
+	meter.sample(radius, Vector2.RIGHT * 20, 1.5)
+	_check(meter.count == 0 and meter.best_g > 0.7, "lost best or accepted radial shortcut")
+	field.reset_run(car)
+	_check(field.skid.best_g == 0, "score survived reset")
 
 
 func _pressure() -> void:
@@ -88,6 +107,7 @@ func _launch(tc: bool) -> void:
 				coast = maxf(coast, absf(car.tires[other].omega * car.spec.wheel_radius - car.forward_speed))
 		if car.speed_kmh >= 100.0:
 			break
+		_check(field.sprint == 0, "unfinished 0-100 displayed as a result")
 	print("[%s TC=%s] launch peak wheel overspeed %.1f km/h, free axle error %.2f m/s, 0-100 %.2f s" % [car.spec.drivetrain, tc, peak * 3.6, coast, field.sprint])
 	_check(peak > 0.6 and coast < 0.5 and car.speed_kmh >= 100 and field.sprint > 2.0 and field.running, "unexpected launch or timing")
 	_check(field.last == 0.0, "straight launch registered a lap")

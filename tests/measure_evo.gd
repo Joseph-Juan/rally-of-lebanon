@@ -25,8 +25,12 @@ func _run() -> void:
 	car.use_external_input = true
 	root.add_child(car)
 	await _straight()
-	for side in [-1, 1]:
-		await _circle(side)
+	for lookahead in [0.23, 0.145]:
+		var left := await _circle(-1, lookahead)
+		var right := await _circle(1, lookahead)
+		if absf(left - right) > 0.02:
+			push_error("Asymmetric grip on a level pad")
+			failed = true
 	if not failed:
 		print("=== EVO MEASUREMENTS COMPLETE ===")
 	quit(1 if failed else 0)
@@ -70,22 +74,20 @@ func _straight() -> void:
 			break
 	var stop := car.position.distance_to(start)
 	print("[Evo] 0–60 mph %.2f s from brake release, 60–0 %.2f m with brakes already applied" % [sprint, stop])
-	if sprint < 2 or sprint > 10 or not is_finite(stop) or stop < 20 or stop > 60 or car.linear_velocity.length() >= 0.05:
+	if sprint < 4.0 or sprint > 5.3 or not is_finite(stop) or stop < 29 or stop > 36 or car.linear_velocity.length() >= 0.05:
 		failed = true
 
 
-func _circle(side: int) -> void:
+func _circle(side: int, lookahead: float) -> float:
 	await _settle()
 	# Progressive 60 m radius sweep. Average sustained acceleration over
 	# three seconds, ignoring windows that depart more than 2 m from the ring.
 	var center := Vector2(60.0 * side, 0)
-	var window := PackedFloat32Array()
-	var sum := 0.0
-	var best := 0.0
+	var meter := TestAirfield.SkidMeter.new()
 	for i in 4500:
 		await physics_frame
 		var radial := Vector2(car.position.x, car.position.z) - center
-		var ahead := center + radial.normalized().rotated(side * 0.23) * 60.0
+		var ahead := center + radial.normalized().rotated(side * lookahead) * 60.0
 		var aim := car.to_local(Vector3(ahead.x, 0, ahead.y))
 		car.ext_steer = clampf(atan2(-5.0 * aim.x, aim.length_squared()) / car.steering_limit(car.speed_mps), -1, 1)
 		var target := minf(27, 14 + i * DT * 0.47)
@@ -93,13 +95,9 @@ func _circle(side: int) -> void:
 		car.ext_brake = clampf((car.speed_mps - target) * 0.2, 0, 1)
 		if absf(radial.length() - 60) > 2:
 			break
-		var sample := side * car.lateral_g
-		window.append(sample)
-		sum += sample
-		if window.size() > 360:
-			sum -= window[window.size() - 361]
-		if window.size() >= 360:
-			best = maxf(best, sum / 360)
-	print("[Evo] 60 m radius, side %+d, best 3 s lateral %.3f g" % [side, best])
-	if best < 0.65 or best > 1.2:
+		meter.sample(radial, Vector2(car.linear_velocity.x, car.linear_velocity.z), car.lateral_g)
+	var best := meter.best_g
+	print("[Evo] 60 m radius, %.1f m lookahead, side %+d, best 3 s lateral %.3f g" % [60 * lookahead, side, best])
+	if best < 0.85 or best > 1.08:
 		failed = true
+	return best

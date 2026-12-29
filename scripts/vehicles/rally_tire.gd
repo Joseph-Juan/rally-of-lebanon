@@ -9,6 +9,8 @@ var slip_ratio := 0.0
 var slip_angle := 0.0
 var force := Vector2.ZERO
 var capacity := 0.0
+var limits := Vector2.ZERO
+var slide_loss := 0.0
 var load_n := 0.0
 var drive_nm := 0.0
 var scrub := 0.0
@@ -37,7 +39,7 @@ func exchange_heat(dt: float, slip_w: float, rolling_w: float, speed: float, air
 
 func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 		rolling: float, torque: float, brake: float, abs_active: bool,
-		air_c: float = 22.0, road_c: float = 30.0) -> void:
+		air_c: float = 22.0, road_c: float = 30.0, longitudinal_mu: float = -1.0) -> void:
 	load_n = load
 	scrub = 0.0
 	drive_nm = torque
@@ -45,11 +47,14 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 	# Modest tire load sensitivity. Two unequally loaded tires have less total
 	# grip than the same pair loaded evenly. Keep the curve bounded at droop.
 	var relative_load := load / (spec.mass_kg * 9.81 * 0.25)
-	capacity = grip_scale() * load * mu * clampf(1.0 - 0.10 * (relative_load - 1.0), 0.76, 1.1)
+	var effective_load := grip_scale() * load * clampf(1.0 - 0.10 * (relative_load - 1.0), 0.76, 1.1)
+	limits = Vector2(longitudinal_mu if longitudinal_mu > 0 else mu, mu) * effective_load
+	capacity = maxf(limits.x, limits.y)
 	force = Vector2.ZERO
 	if load <= 0.0:
 		exchange_heat(dt, 0.0, 0.0, velocity.x, air_c, road_c)
 		_lateral = 0.0
+		slide_loss = 0.0
 		slip_ratio = 0.0
 		slip_angle = 0.0
 		omega = move_toward(omega + dt * torque / spec.wheel_inertia, 0.0, dt * (brake + 0.4) / spec.wheel_inertia)
@@ -63,7 +68,7 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 	# speeds shorten the delay to prevent a parked tire oscillating sideways.
 	var response := 1.0 - exp(-dt * maxf(speed / 0.46, 21.0))
 	_lateral = lerpf(_lateral, slip_angle, response)
-	var stiffness := 1.35 * spec.pacejka_b * spec.pacejka_c * capacity
+	var stiffness := 1.35 * spec.pacejka_b * spec.pacejka_c * limits.x
 	var steps := clampi(ceili(dt * stiffness * radius * radius / (speed * spec.wheel_inertia)), 1, 32)
 	var h := dt / steps
 	var rolling_nm := rolling * load * radius
@@ -77,13 +82,16 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 		if magnitude > 0.000001:
 			var bx := spec.pacejka_b * magnitude
 			var grip := sin(spec.pacejka_c * atan(bx - spec.pacejka_e * (bx - atan(bx))))
-			# Ease beyond peak grip into sliding friction rather than remaining
-			# almost fully stuck through large lateral slip angles.
-			grip *= 1.0 - 0.085 * smoothstep(0.17, 0.48, magnitude)
-			var patch := demand * (capacity * grip / magnitude)
+			# A sliding contact patch takes time to regain adhesion. Keep the
+			# loss continuous through lift-off, lock release and countersteer.
+			var loss := 0.105 * smoothstep(0.18, 0.60, magnitude)
+			slide_loss = lerpf(slide_loss, loss, 1.0 - exp(-h / (0.055 if loss > slide_loss else 0.105)))
+			var patch := demand * limits * (grip * (1.0 - slide_loss) / magnitude)
 			slip_w += maxf(0.0, patch.x * (omega * radius - velocity.x) - patch.y * velocity.y)
 			force += patch
 			reaction = patch.x * radius
+		else:
+			slide_loss *= exp(-h / 0.105)
 
 		# Service brake pressure relief near lock. The hydraulic handbrake
 		# bypasses it at the rear. Brakes can stop a wheel but never reverse it.

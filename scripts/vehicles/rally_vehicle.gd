@@ -314,9 +314,10 @@ func _read_inputs(delta: float) -> void:
 	handbrake_on = raw_hb
 	reverse_in = raw_rev
 
-	# Keep parking lock, then taper to a smaller range on fast stage sections.
-	var speed := absf(linear_velocity.dot(global_transform.basis.z))
-	var limit := steering_limit(speed)
+	# Keep the usual high-speed sensitivity until the driver asks for
+	# countersteer. No automatic steering input or corrective yaw torque.
+	var local_vel := global_transform.basis.inverse() * linear_velocity
+	var limit := steering_range(raw_st, -local_vel.z, local_vel.x)
 	var target_steer := limit * clampf(raw_st, -1.0, 1.0)
 	var rate := spec.steer_speed_rate * (1.35 if is_analog_steer else 1.0)
 	if absf(target_steer) < absf(steer_angle_rad) or target_steer * steer_angle_rad < 0.0:
@@ -334,6 +335,17 @@ func _read_inputs(delta: float) -> void:
 func steering_limit(speed: float) -> float:
 	var travel := 1.0 / (1.0 + pow(speed / 9.0, 2.0))
 	return deg_to_rad(lerpf(spec.max_steer_high_deg, spec.max_steer_low_deg, travel))
+
+
+func steering_range(stick: float, forward: float, sideways: float) -> float:
+	var base := steering_limit(absf(forward))
+	if forward <= 2.0 or stick * sideways >= 0.0:
+		return base
+	# Allow the front wheels to point along the actual velocity in a slide.
+	# Preserve precision near stick center and keep the physical rack stop.
+	var drift := atan2(absf(sideways), forward)
+	var reserve := maxf(0.0, drift - deg_to_rad(3.0)) * smoothstep(0.1, 0.8, absf(stick))
+	return minf(base + reserve, deg_to_rad(spec.max_steer_low_deg))
 
 
 func _update_drivetrain(delta: float) -> void:
@@ -511,10 +523,9 @@ func _apply_suspension_and_tires(delta: float) -> void:
 			"surface": surf,
 		}
 
-		var k := spec.spring_stiffness_front if i < 2 else spec.spring_stiffness_rear
 		var comp_vel := clampf((comp - prev_compression[i]) / delta, -3.5, 3.5)
-		var c := spec.damper_bump if comp_vel >= 0.0 else spec.damper_rebound
-		normal_loads[i] = maxf(0.0, comp * k + comp_vel * c)
+		# Include the bar before clamping. A tire cannot pull on the road.
+		normal_loads[i] = spec.suspension_force(i < 2, comp, comp_vel)
 
 	# Anti-roll bar force transfer between left/right on each axle
 	var arb_f := (wheel_compression[0] - wheel_compression[1]) * spec.anti_roll_front
@@ -592,10 +603,11 @@ func _apply_suspension_and_tires(delta: float) -> void:
 			mu = spec.mu_dirt
 			rolling = spec.rolling_resist_dirt
 		var load_n := normal_loads[i]
-		tire.step(spec, delta, local, load_n, mu, rolling, drive[i], brake, not rear_lock, air_c, road_c)
+		var long_mu := spec.mu_tarmac_longitudinal if surf == "tarmac" else mu
+		tire.step(spec, delta, local, load_n, mu, rolling, drive[i], brake, not rear_lock, air_c, road_c, long_mu)
 		if holding:
 			var slope := Vector2(forward.y, right.y) * load_n / maxf(normal.y, 0.5)
-			tire.force = (slope - local * 6500.0).limit_length(tire.capacity)
+			tire.force = (slope - local * 6500.0).limit_length(minf(tire.limits.x, tire.limits.y))
 			tire.omega = 0.0
 		apply_force(normal * load_n + forward * tire.force.x + right * tire.force.y, offset)
 		wheel_spin_angle[i] -= tire.omega * delta

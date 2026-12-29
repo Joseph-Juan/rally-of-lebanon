@@ -196,6 +196,10 @@ func reset_to_pose(pos: Vector3, yaw_rad: float) -> void:
 	_prev_vel = Vector3.ZERO
 	wheel_compression = [0.0, 0.0, 0.0, 0.0]
 	prev_compression = [0.0, 0.0, 0.0, 0.0]
+	# Seed the camera's interpolation history before its first reset and
+	# discard the previous location on every teleport, including mode changes.
+	get_global_transform_interpolated()
+	reset_physics_interpolation()
 
 
 func toggle_high_beams() -> bool:
@@ -320,9 +324,13 @@ func _read_inputs(delta: float) -> void:
 	var limit := steering_range(raw_st, -local_vel.z, local_vel.x)
 	var target_steer := limit * clampf(raw_st, -1.0, 1.0)
 	var rate := spec.steer_speed_rate * (1.35 if is_analog_steer else 1.0)
+	var travel := limit
 	if absf(target_steer) < absf(steer_angle_rad) or target_steer * steer_angle_rad < 0.0:
 		rate *= 1.45
-	steer_angle_rad = move_toward(steer_angle_rad, target_steer, rate * limit * delta)
+		# Releasing the stick removes the extra countersteer range. The rack
+		# must still unwind the angle already applied at the wheels.
+		travel = maxf(limit, absf(steer_angle_rad))
+	steer_angle_rad = move_toward(steer_angle_rad, target_steer, rate * travel * delta)
 
 	# Smart anti-lag pop on high-RPM throttle lift
 	if _prev_throttle > 0.7 and raw_th < 0.15 and engine_rpm > 4700.0:

@@ -79,6 +79,25 @@ The damper has a softer rate above 0.22 m/s shaft speed and a progressive stop i
 
 The controller now releases more of the steering rack on a deliberate countersteer input. In the TC-off coupe a scripted lift and decisive correction after a 14.2° rear slip angle settled in 1.08 s in each direction. A weak correction still allowed a spin. Next compare human feedback on entry braking, mid-corner grip and unwinding the steering after a slide. Continue to distinguish controllability from physical accuracy. See the [Project Chrono overview of tire models](https://api.projectchrono.org/development/wheeled_tire.html) for background on handling models and terrain contact. No new plugin or external code is needed.
 
+### v0.11 — Steering return and ride quality
+
+When the driver eased off deep countersteer, the available steering range shrank immediately. The wheels were still turned far beyond that range and returned too slowly. The return rate now accounts for the angle already applied. All three cars keep their existing steering limits, tire forces, drivetrain and traction control. The driver still has to unwind the steering.
+
+The AWD test in `tests/verify_recovery.gd` starts a slide with a short handbrake pull. At about 102 km/h the driver releases the handbrake, applies throttle and countersteers. Once yaw rate falls below 60% of its value at release, the driver holds the correction for the stated delay before unwinding in proportion to yaw rate. Angles below are peak body sideslip, measured between the car's heading and direction of travel.
+
+| Input, throttle, delay | Initial slide in both builds | Opposite swing v0.10 | Opposite swing v0.11 |
+| --- | ---: | ---: | ---: |
+| Simulated stick and R2, 65%, 150 ms | 17.9° | 4.1° | 2.1° |
+| Simulated stick and R2, 100%, 150 ms | 17.4° | 5.1° | 2.8° |
+| Simulated stick and R2, 65%, 300 ms | 17.9° | 13.0° | 11.3° |
+| External driver, 65%, 150 ms | 20.3° | 13.9° | 3.1° |
+
+The external driver uses the slower steering and pedal rates. These comparisons measure the effect of input timing in the game. Real vehicle telemetry and player feedback are still needed to judge accuracy.
+
+On Zane, the road bake filters short grade and heading changes over roughly 5 m. The asphalt, collision and paint share the same surface. The conservative AWD stage drive peaked at 53.1 km/h with 0.491 g peak absolute vertical acceleration, down from 0.679 g at 53.2 km/h. The dedicated bump lane remains unchanged.
+
+The vehicle and cameras use [Godot physics interpolation](https://docs.godotengine.org/en/stable/tutorials/physics/interpolation/using_physics_interpolation.html) between 120 Hz physics ticks. The camera test isolates frame timing at a constant 90 km/h and checks all four views and resets at 47, 55, 60 and 144 fps. Check the feel on the player's laptop before tuning suspension further.
+
 ## 2. Make the feedback match the car
 
 After handling sign-off, tie tire sound, road rumble and controller vibration to measured slip and surface changes. Tune camera damping, horizon behaviour and speed cues while preserving independent right-stick orbit. Test if the driver can hear or feel an approaching slide before the car spins. Keep feedback independent of the force calculations.

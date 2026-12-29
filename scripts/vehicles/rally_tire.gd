@@ -13,10 +13,31 @@ var load_n := 0.0
 var drive_nm := 0.0
 var scrub := 0.0
 var _lateral := 0.0
+var tread_c := 22.0
+var core_c := 22.0
+
+
+func grip_scale() -> float:
+	# Dry performance tire trial. A broad working range avoids a grip cliff.
+	var temp := lerpf(core_c, tread_c, 0.85)
+	return 0.86 + 0.14 * smoothstep(-5, 42, temp) - 0.23 * smoothstep(80, 135, temp)
+
+
+func exchange_heat(dt: float, slip_w: float, rolling_w: float, speed: float, air_c: float, road_c: float) -> void:
+	# Two thermal masses in J/K. Slip heats the tread, flex heats the carcass.
+	# Coefficients are estimates. Only a loaded tire exchanges heat with the road.
+	var transfer := (tread_c - core_c) * 53.0
+	var air_loss := (tread_c - air_c) * (8.0 + 1.8 * absf(speed))
+	var road_loss := (tread_c - road_c) * 24.0 * clampf(load_n / 2500.0, 0.0, 1.3)
+	tread_c += dt * (0.52 * slip_w - transfer - air_loss - road_loss) / 2900.0
+	core_c += dt * (0.65 * rolling_w + transfer - 9.0 * (core_c - air_c)) / 15500.0
+	tread_c = clampf(tread_c, -30.0, 180.0)
+	core_c = clampf(core_c, -30.0, 180.0)
 
 
 func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
-		rolling: float, torque: float, brake: float, abs_active: bool) -> void:
+		rolling: float, torque: float, brake: float, abs_active: bool,
+		air_c: float = 22.0, road_c: float = 30.0) -> void:
 	load_n = load
 	scrub = 0.0
 	drive_nm = torque
@@ -24,9 +45,10 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 	# Modest tire load sensitivity. Two unequally loaded tires have less total
 	# grip than the same pair loaded evenly. Keep the curve bounded at droop.
 	var relative_load := load / (spec.mass_kg * 9.81 * 0.25)
-	capacity = load * mu * clampf(1.0 - 0.10 * (relative_load - 1.0), 0.76, 1.1)
+	capacity = grip_scale() * load * mu * clampf(1.0 - 0.10 * (relative_load - 1.0), 0.76, 1.1)
 	force = Vector2.ZERO
 	if load <= 0.0:
+		exchange_heat(dt, 0.0, 0.0, velocity.x, air_c, road_c)
 		_lateral = 0.0
 		slip_ratio = 0.0
 		slip_angle = 0.0
@@ -45,6 +67,7 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 	var steps := clampi(ceili(dt * stiffness * radius * radius / (speed * spec.wheel_inertia)), 1, 32)
 	var h := dt / steps
 	var rolling_nm := rolling * load * radius
+	var slip_w := 0.0
 	for sub in steps:
 		slip_ratio = (omega * radius - velocity.x) / speed
 		# Both force components draw from the same resultant slip curve.
@@ -58,6 +81,7 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 			# almost fully stuck through large lateral slip angles.
 			grip *= 1.0 - 0.085 * smoothstep(0.17, 0.48, magnitude)
 			var patch := demand * (capacity * grip / magnitude)
+			slip_w += maxf(0.0, patch.x * (omega * radius - velocity.x) - patch.y * velocity.y)
 			force += patch
 			reaction = patch.x * radius
 
@@ -70,3 +94,4 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 		omega += h * (torque - reaction) / spec.wheel_inertia
 		omega = move_toward(omega, 0.0, h * (pressure + rolling_nm) / spec.wheel_inertia)
 	force /= steps
+	exchange_heat(dt, slip_w / steps, rolling_nm * absf(omega), velocity.x, air_c, road_c)

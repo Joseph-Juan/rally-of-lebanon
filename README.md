@@ -8,7 +8,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start & 1-Click Cloud Updates (v0.8)
+## Quick Start & 1-Click Cloud Updates (v0.9)
 
 1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
 2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
@@ -24,9 +24,17 @@ Open the pause menu with **Start** or **Esc**. Press **Test car** to cycle betwe
 
 All three use the same Evo body for now. Traction control defaults on and can be switched off in the menu. Simplified ABS remains active on the foot brake. The handbrake can lock the rear wheels. See the [development plan](ROADMAP.md) for the driving tests, measurements and goals.
 
+## Testing grip and suspension
+
+- **Adaptive racing line** is available on the Zane stage and Cedar Field lap. Green means go, amber means lift and red means brake. The speed above the road is a guide for the approaching section. It updates with speed, route curvature and estimated tire grip. The player controls all braking and steering. Turn the line off in the pause menu.
+- **Next test** cycles air and road temperature presets. Then enter **Test Circuit** or **Bump Test**. New runs and resets start each tire at air temperature. Zane uses the mild preset. Cold tires warm with use. Sustained scrubbing or wheelspin can overheat a tire, and gentle driving allows it to cool.
+- **Bump Test** starts on a dedicated Cedar Field lane. Compare two speeds over the same bumps. Watch peak vertical acceleration and peak suspension compression. Hold Select or press R to repeat.
+- **Wheel display** shows signed wheel RPM, tread temperature and compression for front left, front right, rear left and rear right. It appears at Cedar Field and with F3 telemetry on Zane. Brake continuously from above 100 km/h to a stop to measure 100–0 distance on the test field.
+- **L2/R2** on the GUO HUA Windows pad show raw and adjusted percentages while paused. Squeeze slowly and watch the count of different readings seen since connection. This is a sample count of distinct values, not the hardware's rated resolution. To adjust one, hold it at your preferred halfway point, leave the other released and choose **Hold L2 or R2 halfway, then press here** with ×. Repeat for the other trigger. Each saved midpoint maps to 50% and retains full range. **Reset L2 and R2 to linear** undoes both.
+
 ## Cedar Field test circuit
 
-Drive across the start line for a timed lap of the 1.74 km loop. Follow the red route on the minimap. Missing checkpoints or leaving the pavement can invalidate a lap. Best laps are separate by drivetrain for this session. Hold Select or press R to return to the grid.
+Drive across the start line for a timed lap of the 1.74 km loop. Follow the red route on the minimap. Yellow marks the bump lane. Missing checkpoints or leaving the pavement can invalidate a lap. Best laps are separate by drivetrain and test climate for this session. Hold Select or press R to return to the grid.
 
 - **Launch** — Hold L2 firmly at rest, add R2 to build revs, then release L2. The timer measures initial movement to 100 km/h. Traction control limits wheelspin.
 - **Cornering** — Take the first left to the circular pad. Follow a dashed ring and gradually increase throttle. Compare the front and rear slip angles in degrees. Tire marks show where the tires scrubbed the pavement.
@@ -74,7 +82,7 @@ L3 (left stick click) has no driving action in Your Layout. Setup includes it fo
 
 ---
 
-## What's Inside (v0.8)
+## What's Inside (v0.9)
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
 The game loads prebuilt local data. Scenery follows the available maps, with estimated details where coverage is incomplete.
@@ -156,6 +164,10 @@ godot4 --headless --audio-driver Dummy --path . --script res://tests/verify_simu
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_handling.gd
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_stage_drive.gd
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_airfield.gd
+godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_bumps.gd
+godot4 --headless --path . --fixed-fps 120 --script res://tests/verify_tires.gd
+godot4 --headless --path . --script res://tests/verify_racing_line.gd
+godot4 --headless --path . --fixed-fps 120 --script res://tests/measure_evo.gd
 
 # Automated OpenGL3 screenshot capture (Linux + Xvfb)
 xvfb-run -a -s "-screen 0 1280x720x24" godot4 --rendering-driver opengl3 --audio-driver Dummy --path . --script res://tests/capture_screenshots.gd

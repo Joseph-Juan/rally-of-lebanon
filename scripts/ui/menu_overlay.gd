@@ -68,6 +68,12 @@ var _lbl_pad_live: Label
 var _buttons: Array[Button] = []
 var _btn_car: Button
 var _btn_traction: Button
+var _btn_line: Button
+var _btn_air: Button
+var _btn_half: Button
+var _btn_bumps: Button
+var _split := 0
+var _half_notice := 0.0
 var _pending_car: int = 0
 var _first_btn: Button
 var _btn_update: Button
@@ -138,7 +144,11 @@ func handle_pad_nav(up: bool, down: bool, accept: bool) -> void:
 		if _buttons[i] == focused:
 			idx = i
 			break
-	if up:
+	if idx >= 0 and idx < _split and gm.gamepad.is_logical_just_pressed("dpad_right"):
+		_buttons[mini(_split + idx, _buttons.size() - 1)].grab_focus()
+	elif idx >= _split and gm.gamepad.is_logical_just_pressed("dpad_left"):
+		_buttons[idx - _split].grab_focus()
+	elif up:
 		var next_i: int = (idx - 1 + _buttons.size()) % _buttons.size() if idx >= 0 else 0
 		_buttons[next_i].grab_focus()
 	elif down:
@@ -183,8 +193,14 @@ func _process(delta: float) -> void:
 		var mode_tag: String = "Custom Map" if gm.gamepad.has_custom_map else gm.gamepad.profile_name
 		var live_line: String = "Pad: %s [%s]  •  Last Input: %s" % [pad_name, mode_tag, gm.gamepad.last_detected_label]
 		if gm.gamepad.pressure.available():
-			var pedals := gm.gamepad.pressure.pedals * 100.0
-			live_line = "%s  •  Analog  L2 %d%%   R2 %d%%" % [pad_name, roundi(pedals.x), roundi(pedals.y)]
+			var sensor := gm.gamepad.pressure
+			live_line = "RAW → ADJUSTED     L2   %d%% → %d%%   (%d levels seen)        R2   %d%% → %d%%   (%d levels seen)" % [
+				roundi(sensor.pedals.x * 100), roundi(sensor.mapped(0) * 100), sensor.level_count(0),
+				roundi(sensor.pedals.y * 100), roundi(sensor.mapped(1) * 100), sensor.level_count(1)]
+		if _half_notice > 0:
+			_half_notice -= delta
+			if _half_notice <= 0:
+				_btn_half.text = "Hold L2 or R2 halfway, then press here"
 		if live_line != _last_info_text:
 			_last_info_text = live_line
 			_lbl_pad_live.text = live_line
@@ -410,7 +426,7 @@ func _build_ui() -> void:
 	add_child(_panel)
 
 	_card = PanelContainer.new()
-	_card.custom_minimum_size = Vector2(510, 520)
+	_card.custom_minimum_size = Vector2(940, 504)
 	_card.add_theme_stylebox_override("panel", HUDController._make_panel_style(Color(0.06, 0.08, 0.12, 0.95), Color(0.84, 0.14, 0.16, 0.95)))
 	_panel.add_child(_card)
 
@@ -437,6 +453,12 @@ func _build_ui() -> void:
 	_lbl_pad_live.add_theme_color_override("font_color", Color(0.98, 0.88, 0.45))
 	vb.add_child(_lbl_pad_live)
 
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 16)
+	vb.add_child(columns)
+	vb = VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	columns.add_child(vb)
 	_buttons.clear()
 	_first_btn = _add_btn(vb, "Resume Driving", func(): toggle_pause())
 	_btn_update = _add_btn(vb, "Check for Cloud Updates", func():
@@ -469,6 +491,31 @@ func _build_ui() -> void:
 		toggle_pause()
 	)
 	circuit_btn.add_theme_color_override("font_color", Color(0.40, 0.90, 0.87))
+	_btn_bumps = _add_btn(vb, "Bump Test  •  Cedar Field", func():
+		gm.start_airfield(_pending_car, true)
+		toggle_pause()
+	)
+	_btn_bumps.add_theme_color_override("font_color", Color(0.40, 0.90, 0.87))
+	_btn_air = _add_btn(vb, "Test conditions", func():
+		gm.climate = (gm.climate + 1) % GameManager.AIR.size()
+		_refresh_info()
+	)
+	vb = VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	columns.add_child(vb)
+	_split = _buttons.size()
+	_btn_line = _add_btn(vb, "Adaptive racing line", func():
+		gm.line_enabled = not gm.line_enabled
+		_refresh_info()
+	)
+	_btn_half = _add_btn(vb, "Hold L2 or R2 halfway, then press here", func():
+		_btn_half.text = gm.gamepad.set_pedal_midpoint()
+		_half_notice = 3.0
+	)
+	_add_btn(vb, "Reset L2 and R2 to linear", func():
+		_btn_half.text = gm.gamepad.set_pedal_midpoint(true)
+		_half_notice = 3.0
+	)
 	_add_btn(vb, "Cycle Time of Day (Morning / Sunset / Night)", func():
 		gm.cycle_time_of_day()
 		_refresh_info()
@@ -493,6 +540,12 @@ func _build_ui() -> void:
 		gm.audio_sys.toggle_mute()
 		_refresh_info()
 	)
+	var help := Label.new()
+	help.text = "D-pad   Navigate     •     ×   Choose     •     Start   Resume     •     Select a test to apply car and air temperature"
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	help.add_theme_font_size_override("font_size", 13)
+	help.add_theme_color_override("font_color", Color("9cb4cb"))
+	columns.get_parent().add_child(help)
 
 	# --- PS3 Button Mapper Wizard Card ---
 	_wiz_card = PanelContainer.new()
@@ -552,11 +605,13 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.8"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.9"
 	if _lbl_title:
 		var location := "CEDAR FIELD" if gm.mode == GameManager.Mode.AIRFIELD else "ZANE"
 		_lbl_title.text = "RALLY OF LEBANON — %s (%s)" % [location, ver]
 	var car := CarSpec.create_for_index(_pending_car)
+	_btn_line.text = "Adaptive racing line  •  " + ("ON" if gm.line_enabled else "OFF")
+	_btn_air.text = "Next test  •  Air %d°C   /   Road %d°C  ›" % [GameManager.AIR[gm.climate], GameManager.ROAD[gm.climate]]
 	_btn_traction.text = "Traction Control  •  " + ("ON" if gm.vehicle.traction_control else "OFF")
 	_btn_car.text = "Test car: %s • %s  ›" % [car.short_name, car.drivetrain]
 	if _pending_car != gm.active_car_index:
@@ -579,6 +634,6 @@ func _refresh_info() -> void:
 		else:
 			_btn_update.remove_theme_color_override("font_color")
 	if _btn_layout and gm.gamepad:
-		_btn_layout.text = "Layout: %s" % gm.gamepad.get_layout_name()
+		_btn_layout.text = "Layout  •  %s" % gm.gamepad.get_layout_name().replace("Your Layout (L-Stick Steer / R-Stick Camera / R2 Gas / L2 Brake)", "Left steer / Right camera / R2 gas / L2 brake")
 	if _btn_vib and gm.gamepad:
 		_btn_vib.text = "Controller Vibration: %s" % ("ON" if gm.gamepad.vibration_enabled else "OFF")

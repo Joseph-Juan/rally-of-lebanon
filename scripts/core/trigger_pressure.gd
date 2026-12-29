@@ -6,6 +6,20 @@ extends RefCounted
 const SOURCE := "res://tools/GuoHuaTriggers.cs"
 const GUID := "0300c8b94c0500006802000000000000"
 var pedals := Vector2.ZERO
+var midpoint := Vector2(0.5, 0.5)
+var _levels := [{}, {}]
+
+
+func mapped(axis: int) -> float:
+	var raw := pedals[axis]
+	var mid := midpoint[axis]
+	if raw <= mid:
+		return raw * 0.5 / mid
+	return 0.5 + 0.5 * (raw - mid) / (1.0 - mid)
+
+
+func level_count(axis: int) -> int:
+	return _levels[axis].size()
 var _process: Dictionary = {}
 var _device := -1
 var _last_sample := -1
@@ -33,6 +47,10 @@ func ingest(bytes: PackedByteArray) -> void:
 	_pending.append_array(bytes)
 	var end := _pending.size() - _pending.size() % 2
 	if end >= 2:
+		# Count every USB reading, including intermediate samples between frames.
+		for i in range(0, end, 2):
+			_levels[0][_pending[i]] = true
+			_levels[1][_pending[i + 1]] = true
 		pedals = Vector2(_pending[end - 2], _pending[end - 1]) / 255.0
 		_pending = _pending.slice(end)
 		_last_sample = Time.get_ticks_msec()
@@ -76,3 +94,4 @@ func stop() -> void:
 	_last_sample = -1
 	_pending.clear()
 	pedals = Vector2.ZERO
+	_levels = [{}, {}]

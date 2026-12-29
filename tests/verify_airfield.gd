@@ -37,6 +37,7 @@ func _pressure() -> void:
 	root.add_child(pad)
 	pad._button_map = GamepadController.build_sdl_default_map()
 	pad.layout = GamepadController.Layout.YOUR_LAYOUT
+	pad.pressure.midpoint = Vector2(0.5, 0.5)
 	# Replay intermediate bytes captured from the physical GUO HUA controller.
 	pad.pressure.ingest(PackedByteArray([0, 0, 110]))
 	pad.pressure.ingest(PackedByteArray([196]))

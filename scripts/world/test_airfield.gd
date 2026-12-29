@@ -44,6 +44,7 @@ func _ready() -> void:
 		for i in range(1, pts.size()):
 			_stripe(pts[i - 1], pts[i], 0.33, WHITE)
 	_markings()
+	_bump_lane()
 	_build_cones()
 	_setup_marks()
 	var mat := StandardMaterial3D.new()
@@ -260,7 +261,7 @@ func reset_run(car: RallyVehicle) -> void:
 	sprint = 0.0
 	lap = 0.0
 	last = 0.0
-	best = _records.get(car.spec.drivetrain, 0.0)
+	best = _records.get([car.spec.drivetrain, car.air_c], 0.0)
 
 
 func tick(car: RallyVehicle, dt: float) -> void:
@@ -290,8 +291,86 @@ func tick(car: RallyVehicle, dt: float) -> void:
 		if running and _next >= route.size() - 4:
 			last = lap
 			best = minf(best, lap) if best > 0.0 else lap
-			_records[car.spec.drivetrain] = best
+			_records[[car.spec.drivetrain, car.air_c]] = best
 		lap = 0.0
 		_next = 8
 		running = true
 	_prev = p
+
+
+const BUMP_X := 40.0
+
+
+func bump_spawn() -> Transform3D:
+	return Transform3D(Basis.IDENTITY, ORIGIN + Vector3(BUMP_X, GRID.y, 175))
+
+
+func on_bumps(global_pos: Vector3) -> bool:
+	var p := global_pos - ORIGIN
+	return absf(p.x - BUMP_X) <= 5 and p.z >= -145 and p.z <= 185
+
+
+func _bump_lane() -> void:
+	_sign(Vector3(13, 1.3, 191), "BUMPS  →", -0.45, DARK, 5.0)
+	_sign(Vector3(BUMP_X - 7, 1.3, 158), "BUMPS   40 km/h", 0, DARK, 6.2)
+	_sign(Vector3(BUMP_X + 7, 1.3, -60), "BRAKE", 0, RED, 4.0)
+	for i in 6:
+		var p := Vector2(13 + i * 4, 212 - i * 3.5)
+		_stripe(p + Vector2(-2, 0), p, 0.3, YELLOW)
+		_stripe(p, p + Vector2(0, 2), 0.3, YELLOW)
+	for side in [-1, 1]:
+		var x: float = BUMP_X + side * 4.5
+		_stripe(Vector2(x, 185), Vector2(x, -145), 0.24, WHITE)
+		for z in range(-140, 181, 20):
+			_cone(Vector2(x + side * 0.5, z))
+	# The same sampled tarmac surface drives the wheel rays and the visible road.
+	var road := SurfaceTool.new()
+	road.begin(Mesh.PRIMITIVE_TRIANGLES)
+	road.set_material(ProceduralTextures.create_tarmac_material())
+	# Diagonal access from the right edge of the grid, tapering into the lane.
+	var entry := PackedVector3Array([
+		Vector3(7, -0.002, 209), Vector3(7, -0.002, 225),
+		Vector3(45, 0.006, 195), Vector3(45, 0.006, 185), Vector3(35, 0.006, 185)
+	])
+	for index in [0, 1, 2, 0, 2, 4, 4, 2, 3]:
+		var point := entry[index]
+		road.set_uv(Vector2(point.x, point.z) / 6)
+		road.add_vertex(point)
+	_lane_panel(road, 185, -145, 0, 0)
+	_lane_panel(road, -145, -146, 0, 0)
+	for z in [150, 135, 120, 105]:
+		_lane_panel(road, z, z - 3, 0.065, 0)
+	for i in 8:
+		_lane_panel(road, 85 - i * 9, 81 - i * 9, 0.085, 1 if i % 2 else -1)
+	for z in range(0, -50, -5):
+		_lane_panel(road, z, z - 2, 0.045, 0)
+	road.generate_normals()
+	var mesh := road.commit()
+	_mesh(mesh, "SuspensionLane")
+	_surface(mesh, "tarmac")
+
+
+func _lane_panel(road: SurfaceTool, start: float, end: float, height: float, side: int) -> void:
+	var steps := 1 if height == 0 else 24
+	if height > 0:
+		_stripe(Vector2(BUMP_X - 4, start + 0.6), Vector2(BUMP_X + 4, start + 0.6), 0.35, YELLOW)
+	var previous := PackedVector3Array()
+	for i in range(steps + 1):
+		var t := float(i) / steps
+		var z := lerpf(start, end, t)
+		var lift := height * 0.5 * (1 - cos(TAU * t))
+		var row := PackedVector3Array()
+		for x: float in [-5, -4, -0.5, 0.5, 4, 5]:
+			var y := 0.0 if absf(x) == 5 or x * side < 0 else lift
+			# Sink each hump's ends slightly into the continuous base.
+			if height > 0:
+				y -= 0.001
+			elif z == -146:
+				y = -0.03
+			row.append(Vector3(BUMP_X + x, 0.006 + y, z))
+		if i > 0:
+			for j in range(1, row.size()):
+				for p: Vector3 in [previous[j-1], row[j], previous[j], previous[j-1], row[j-1], row[j]]:
+					road.set_uv(Vector2(p.x, p.z) / 6)
+					road.add_vertex(p)
+		previous = row

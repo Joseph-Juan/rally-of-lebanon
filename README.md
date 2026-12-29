@@ -173,6 +173,7 @@ godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://t
 godot4 --headless --path . --fixed-fps 120 --script res://tests/verify_tires.gd
 godot4 --headless --path . --script res://tests/verify_racing_line.gd
 godot4 --headless --path . --fixed-fps 120 --script res://tests/measure_evo.gd
+godot4 --headless --path . --fixed-fps 120 --script res://tests/measure_turn_one.gd
 
 # Automated OpenGL3 screenshot capture (Linux + Xvfb)
 xvfb-run -a -s "-screen 0 1280x720x24" godot4 --rendering-driver opengl3 --audio-driver Dummy --path . --script res://tests/capture_screenshots.gd

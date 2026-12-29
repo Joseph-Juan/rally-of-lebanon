@@ -2,6 +2,8 @@
 
 **First goal** — Make the same stretch of road enjoyable to drive repeatedly in three cars. Keep Zane as the reference stage. Pause scenery expansion until the player likes the steering, braking and grip transitions on their controller.
 
+**Long-term simulation goal** — Match the breadth and depth of the driving systems in the reference games. Treat every simplified model as an intermediate step. Track what each model omits and what evidence would show that it behaves correctly. Keep the controller usable without hiding the limits of the car. An individual road-test result cannot establish parity with another simulator.
+
 ## 1. Get the car right
 
 | Order | What we build | What lets us move on |
@@ -97,6 +99,28 @@ The external driver uses the slower steering and pedal rates. These comparisons 
 On Zane, the road bake filters short grade and heading changes over roughly 5 m. The asphalt, collision and paint share the same surface. The conservative AWD stage drive peaked at 53.1 km/h with 0.491 g peak absolute vertical acceleration, down from 0.679 g at 53.2 km/h. The dedicated bump lane remains unchanged.
 
 The vehicle and cameras use [Godot physics interpolation](https://docs.godotengine.org/en/stable/tutorials/physics/interpolation/using_physics_interpolation.html) between 120 Hz physics ticks. The camera test isolates frame timing at a constant 90 km/h and checks all four views and resets at 47, 55, 60 and 144 fps. Check the feel on the player's laptop before tuning suspension further.
+
+### Cedar Field Turn 1 baseline before v0.12
+
+The previous lap check targets 46.8 km/h through this bend. Use `tests/measure_turn_one.gd` at 120 fps to reproduce the player's high-speed understeer report. Start on the grid with the mild preset, fresh tires and traction control on. The driver follows the displayed path with steering, throttle and brake through simulated stick and analog trigger inputs. The test uses no position or velocity corrections.
+
+| Evo run | Turn-in | First apex | Largest distance from guide | Front / rear slip |
+| --- | ---: | ---: | ---: | ---: |
+| Target 90 km/h | 89.4 | 88.8 | 1.17 m | 5.5° / 4.3° |
+| Target 95 km/h | 94.4 | 93.6 | 1.83 m | 7.1° / 4.8° |
+| Target 100 km/h | 99.3 | 98.3 | 3.20 m | 9.7° / 5.2° |
+| Target 110 km/h | 109.1 | 107.8 | 11.41 m | 13.6° / 5.5° |
+| Target 120 km/h | 118.9 | 117.4 | 12.64 m, off tarmac | 14.1° / 5.9° |
+| Target 95, full R2 at turn-in | 94.4 | 113.8 | 12.66 m, off tarmac | 13.6° / 5.6° |
+| Follow HUD speed | 113.5 | 93.3 | 2.48 m | 8.1° / 6.5° |
+
+Speeds are km/h at path samples 147 and 175. Each run ends at sample 297 or the first wheel off tarmac. These are axle averages of absolute slip angles at the instant front slip peaks. Path error includes the driver's choices and can exceed the distance to the centerline because the guide cuts inside the turn.
+
+The guide tightens to about 80 m radius near the first apex. Holding that radius requires about 0.89 g at 95 km/h and 1.19 g at 110 km/h. The front tires reach 98.5% of modeled lateral capacity in the 100 km/h run. At 110 km/h the steering reaches 9.6° and increasing front slip produces less lateral force relative to capacity. This is consistent with saturation. Increasing steering lock or adding grip globally would need independent evidence.
+
+With the Evo accelerating from the grid, braking at the 100 m board from about 160 km/h to a target of 90 km/h kept the driver within 1.1 m. In the delayed cue run, the driver lifts on amber, waits 0.4 s after the first red brake cue, then tracks the speed target continuously. This tests the guide under specific inputs. It does not establish the player's speed, inputs, tire state or controller feel.
+
+The FWD hatch and RWD coupe also ran wide at a 110 km/h target. Maximum deviations were 11.06 and 10.36 m, compared with 1.73 and 1.60 m at 95 km/h. All three cars completed the delayed cue run within 2.7 m of the guide. Recheck turn-in response, power application and differences between axles under matched inputs during v0.12. Record steering, speed, slip and pedal traces from actual runs if the player still experiences heavy push at 90–95 km/h.
 
 ### How far are we from the references?
 

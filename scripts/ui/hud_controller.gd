@@ -85,7 +85,7 @@ func _build_ui() -> void:
 	test_box.add_child(_test_readout)
 	_wheel_table = WheelTable.new()
 	_wheel_table.car = vehicle
-	_wheel_table.custom_minimum_size = Vector2(214, 161)
+	_wheel_table.custom_minimum_size = Vector2(214, 194)
 	test_box.add_child(_wheel_table)
 	_test_panel.hide()
 
@@ -287,7 +287,18 @@ func _process(_delta: float) -> void:
 			GameManager.format_time(site.last) if site.last else "—",
 			GameManager.format_time(site.best) if site.best else "—"]
 		var status := "TC ON" if vehicle.traction_control else "TC OFF"
-		if gm.bump_test or site.on_bumps(vehicle.position):
+		if site.trial:
+			var tr := site.trial
+			var pos := vehicle.position - site.position
+			var title := "SLALOM" if tr.kind == DrivingTrial.Kind.SLALOM else "LANE CHANGE"
+			_lbl_timer.text = "%s    %d / %d" % [title, tr.passed, tr.rows.size()]
+			var best_kmh := "%.1f" % site.trial_best if site.trial_best > 0 else "—"
+			var entry := "%.1f" % tr.entry_kmh if tr.passed else "—"
+			_lbl_progress.text = "ENTRY  %s km/h     •     BEST AVG  %s km/h" % [entry, best_kmh]
+			_guide_label.visible = true
+			_guide_label.text = tr.instruction(Vector2(pos.x, pos.z))
+			_guide_label.add_theme_color_override("font_color", Color("68efda") if tr.failure.is_empty() else Color("ff867d"))
+		elif gm.bump_test or site.on_bumps(vehicle.position):
 			_lbl_timer.text = "CEDAR FIELD    BUMP TEST"
 			_lbl_progress.text = "PEAK   %.2f g vertical     •     %d mm compression" % [vehicle.peak_bump_g, roundi(vehicle.peak_travel_mm)]
 		elif site.pad_radius < 90:
@@ -307,6 +318,9 @@ func _process(_delta: float) -> void:
 			"ANALOG   L2 / R2" if pressure and gm.gamepad.layout != GamepadController.Layout.GT6_DEFAULT else "PEDAL INPUT",
 			roundi(pedals.throttle * 100), roundi(pedals.brake * 100), vehicle.grip_status()]
 		_test_readout.text += "\n100–0     %s" % ("%.1f m" % gm.braking_m if gm.braking_m > 0 else "—")
+		if site.trial:
+			_test_readout.text = "%s    •    %+.1f°/s YAW\nGAS   %3d%%     BRAKE   %3d%%\n%s" % [
+				status, rad_to_deg(vehicle.angular_velocity.y), roundi(pedals.throttle * 100), roundi(pedals.brake * 100), vehicle.grip_status()]
 	elif gm.mode == GameManager.Mode.RALLY:
 		_lbl_timer.text = "SS1  %s" % GameManager.format_time(gm.stage_time)
 		var pct := clampf(gm.current_dist_m / maxf(1.0, world.ss1_length_m) * 100.0, 0.0, 100.0)
@@ -351,6 +365,7 @@ func _process(_delta: float) -> void:
 			+ ("Cedar Field\n" if gm.mode == GameManager.Mode.AIRFIELD else "Elev: %.1f m ASL\n" % asl2)
 			+ "Grounded: %d/4  Surf: %s\n" % [vehicle.wheels_grounded, vehicle.primary_surface]
 			+ "Slip: %.2f  LatG: %.2f  LonG: %.2f\n" % [vehicle.avg_slip_ratio, vehicle.lateral_g, vehicle.longitudinal_g]
+			+ "Diff transfer (Nm)  F %+.0f   C %+.0f   R %+.0f\n" % [vehicle.axle_transfer_nm.x, vehicle.centre_transfer_nm, vehicle.axle_transfer_nm.y]
 			+ "Time: %s" % SkyAndLighting.PRESET_NAMES[gm.sky.preset_index]
 		)
 
@@ -369,7 +384,10 @@ func _process(_delta: float) -> void:
 
 	if gm.mode == GameManager.Mode.AIRFIELD:
 		_lbl_hint.text = "Left to skid pad   •   Hold Select / R to reset   •   Start / Esc for cars, test conditions and racing line"
-		if gm.bump_test:
+		if gm.airfield.trial:
+			var hint := "Alternate sides at each cone" if gm.airfield.trial.kind == DrivingTrial.Kind.SLALOM else "Pass between each pair of cones"
+			_lbl_hint.text = "%s   •   Finish straight through EXIT   •   Hold Select / R to retry   •   Start / Esc for tests" % hint
+		elif gm.bump_test:
 			_lbl_hint.text = "Drive straight over the bumps   •   Compare 30 and 60 km/h   •   Hold Select / R to repeat   •   Start / Esc for other tests"
 		elif gm.airfield.pad_radius < 90:
 			_lbl_hint.text = "Drive around the teal ring at 58–62 m radius   •   Build speed gradually   •   Best sustained cornering over 3 seconds"
@@ -403,6 +421,15 @@ class WheelTable extends Control:
 			_cell(146, y, "%d mm" % roundi(car.wheel_compression[i] * 1000.0) if wheel.load_n > 0 else "AIR")
 			draw_rect(Rect2(146, y + 2, 62 * car.wheel_compression[i] / car.spec.max_compression, 2), Color("65dfc8"))
 		_cell(0, 155, "SIDE  %.2f g    UP  %+.2f g" % [absf(car.lateral_g), car.vertical_g], LABEL)
+		var left := car.tires[0].load_n + car.tires[2].load_n
+		var right := car.tires[1].load_n + car.tires[3].load_n
+		if left + right > 1.0:
+			var share := left / (left + right)
+			var pct := roundi(100 * share)
+			_cell(0, 178, "L  %d%%     TIRE LOAD     %d%%  R" % [pct, 100-pct], VALUE)
+			draw_rect(Rect2(0, 184, 210, 6), Color("ffa45b"))
+			draw_rect(Rect2(0, 184, 210 * share, 6), Color("50daca"))
+			draw_line(Vector2(105, 182), Vector2(105, 192), Color.WHITE, 2)
 
 
 static func _make_panel_style(bg: Color, border: Color) -> StyleBoxFlat:
@@ -429,6 +456,35 @@ class MinimapCanvas extends Control:
 	var vehicle: RallyVehicle
 	var gm: GameManager
 
+	func _draw_trial(tr: DrivingTrial, p: Vector3) -> void:
+		# Magnify lateral clearance while previewing the next 90 m.
+		var origin := Vector2(size.x * 0.5, size.y - 24)
+		var scale_xy := Vector2(9, 1.6)
+		for side in [-1, 1]:
+			var x: float = origin.x + 7 * side * scale_xy.x
+			draw_line(Vector2(x, 0), Vector2(x, size.y), Color("758791"), 2)
+		for i in tr.rows.size():
+			var row := tr.rows[i]
+			var pt := origin + (row - Vector2(0, p.z)) * scale_xy
+			var tint := Color("ffc568") if i == tr.passed else Color("f66c38")
+			if tr.kind == DrivingTrial.Kind.SLALOM:
+				draw_circle(pt, 4, tint)
+				if tr.side != 0 and i >= tr.passed:
+					var side := tr.side if (i - tr.passed) % 2 == 0 else -tr.side
+					draw_circle(pt + Vector2(side * 19, 0), 3, Color("5deacb"))
+			else:
+				var width := Vector2(DrivingTrial.GATE_HALF * scale_xy.x, 0)
+				draw_line(pt - width, pt + width, Color("429e9a"), 2)
+				draw_circle(pt - width, 3, tint)
+				draw_circle(pt + width, 3, tint)
+		var exit_y := origin.y + (tr.rows[-1].y - DrivingTrial.RUNOUT - p.z) * scale_xy.y
+		draw_line(Vector2(origin.x - 27, exit_y), Vector2(origin.x + 27, exit_y), Color("5deacb"), 3)
+		var car_pt := origin + Vector2(p.x * scale_xy.x, 0)
+		draw_circle(car_pt, 5, Color.WHITE)
+		draw_line(car_pt, car_pt + Vector2.UP.rotated(-vehicle.rotation.y) * 13, Color.WHITE, 3)
+		if p.z - DrivingTrial.START > 90:
+			draw_string(ThemeDB.fallback_font, Vector2(47, 28), "RUN-UP", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("5deacb"))
+
 	func _draw() -> void:
 		if world == null or vehicle == null:
 			return
@@ -440,6 +496,9 @@ class MinimapCanvas extends Control:
 
 		var car_pos := Vector2(vehicle.global_position.x, vehicle.global_position.z)
 		if gm.mode == GameManager.Mode.AIRFIELD:
+			if gm.airfield.trial:
+				_draw_trial(gm.airfield.trial, vehicle.position - gm.airfield.position)
+				return
 			var zoom := minf(sz.x / 690.0, sz.y / 760.0)
 			var transform2 := Transform2D(Vector2.RIGHT * zoom, Vector2.DOWN * zoom, center)
 			var track := transform2 * gm.airfield.route

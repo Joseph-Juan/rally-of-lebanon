@@ -143,11 +143,17 @@ Run `tests/measure_evo.gd` at 120 fps. The [MotorTrend Evo VIII test](https://ww
 | 60–0 mph | 32.31 m | 33.38 m | 1.07 m longer |
 | Skidpad | 0.96 g | 0.885–0.962 g | Depends on driver lookahead |
 | Quarter mile | 13.1 s at 105.1 mph | 13.238 s at 103.09 mph, TC off | 0.138 s slower, 2.01 mph lower |
-| 600 ft slalom | 71.4 mph | Unmeasured | Next test |
+| 600 ft slalom | 71.4 mph | Added in v0.12 | See below |
 
 The first three figures guided tuning. The quarter mile is a separate check added after v0.11 shipped. Time starts at brake release after a one-second throttle hold. Speed is instantaneous at 402.336 m. Rollout and speed measurement methods may differ. With TC on the same test gives 13.290 s at 103.07 mph.
 
-**Next priority** — Reproduce the [600 ft slalom with 100 ft cone spacing](https://www.motortrend.com/reviews/track-testing-event-part2) in both directions. Record clean speed, steering, yaw rate, body sideslip and settling after the last cone. Check the full car clears each cone. Distinguish driver limitations from vehicle limitations. This tests repeated weight transfers and changes of direction, the missing evidence most relevant to the player's fishtailing report.
+### v0.12 — Slalom, lane changes and differential response
+
+The [600 ft slalom with 100 ft cone spacing](https://www.motortrend.com/reviews/track-testing-event-part2) uses seven cones. The second drill is an original double lane change with a 3.5 m offset and 3.6 m gate spacing across each lane. Both check the swept 1.80 × 4.26 m chassis rectangle against 0.15 m cone bases. The timer interpolates center crossings. A 20 m exit zone requires the car to finish within 3 m of center and 15° of straight. Cone contact invalidates a score without applying a collision impulse.
+
+Run `tests/measure_maneuvers.gd` at 120 fps. The driver follows a fixed preview path with ordinary controls. All three cars completed both mirrored drills with TC on at a 60 km/h target. With TC off the Evo averaged 78.6 km/h (48.8 mph) on the slalom and 78.9 km/h on the lane change at an 80 km/h target. It clipped cones at 85 and 115. The published Evo speed is 71.4 mph. The driver, exit criteria and timing may differ. Improve preview and measure human runs before judging the size of the physical gap. Inspect `.godot/trial_trace.csv` for steering, yaw rate, body sideslip and wheel loads. The slalom peaked at 79% load on one side on the clean 80 km/h target run.
+
+The driven axles use a speed-sensitive clutch model with a preload and separate capacity limits on power and overrun, informed by [KAAZ's differential explanation](https://kaazusa.com/tech-library/the-kaaz-advantage-kaazs-clutch-type-lsd/). The parameters are prototype estimates. Plate friction, wear and heat remain uncalibrated. Center coupling fades as braking increases and releases on handbrake use. No tire grip boost or automatic steering was added. On the Evo the 95 km/h Turn 1 target produced 1.82 m maximum guide error and the 110 target produced 11.44 m. Next compare human throttle and steering timing against the scripted driver.
 
 ## 2. Make the feedback match the car
 

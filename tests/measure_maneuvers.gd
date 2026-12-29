@@ -1,0 +1,94 @@
+extends SceneTree
+## Fixed preview driver, dry pad. Higher-speed misses are measurements.
+## Compare both steering directions with --fixed-fps 120.
+var field: TestAirfield
+var car: RallyVehicle
+var failed := false
+
+func _init() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	field = TestAirfield.new()
+	root.add_child(field)
+	car = RallyVehicle.new()
+	car.use_external_input = true
+	root.add_child(car)
+	var trace := FileAccess.open("res://.godot/trial_trace.csv", FileAccess.WRITE)
+	trace.store_line("car,tc,kind,side,target,tick,distance_m,speed_kmh,steer_deg,yaw_rad_s,beta_deg,g,left_load_n,right_load_n")
+	for index in CarSpec.CAR_COUNT:
+		car.set_car(CarSpec.create_for_index(index))
+		for kind in [DrivingTrial.Kind.SLALOM, DrivingTrial.Kind.LANE_CHANGE]:
+			for side in [-1, 1]:
+				car.traction_control = true
+				await _drive(kind, side, 60, trace)
+				if index == 0:
+					car.traction_control = false
+					for target in [80, 85, 115]:
+						await _drive(kind, side, target, trace)
+	trace.close()
+	if not failed:
+		print("=== MANEUVER CHECKS PASSED ===")
+	quit(1 if failed else 0)
+
+
+func _path(d: float, kind: DrivingTrial.Kind) -> float:
+	if kind == DrivingTrial.Kind.LANE_CHANGE:
+		return -3.15 * (smoothstep(8.0, 40.0, d) - smoothstep(44.0, 78.0, d))
+	var fade := smoothstep(-40, -8, d) * (1.0 - smoothstep(184, 201, d))
+	return 1.25 * cos(PI * clampf(d, 0.0, 6.0 * DrivingTrial.STEP) / DrivingTrial.STEP) * fade
+
+
+func _drive(kind: DrivingTrial.Kind, side: int, kmh: int, trace: FileAccess) -> void:
+	var trial := DrivingTrial.new(kind, side)
+	field.reset_run(car)
+	car.ext_throttle = 0
+	car.ext_steer = 0
+	car.ext_brake = 1
+	for tick in 100:
+		await physics_frame
+	var peak := 0.0
+	var yaw := 0.0
+	var beta := 0.0
+	var transfer := 0.0
+	var last_unsettled := 0
+	var finish := -1
+	for tick in 4800:
+		await physics_frame
+		var p := car.position - field.position
+		var d := DrivingTrial.START - p.z
+		trial.sample(Vector2(p.x,p.z),car.rotation.y,1.0/120)
+		if trial.passed > 0:
+			peak = maxf(peak, absf(car.lateral_g))
+			yaw = maxf(yaw, absf(car.angular_velocity.y))
+			beta = maxf(beta, absf(rad_to_deg(atan2(car.linear_velocity.dot(car.basis.x),car.forward_speed))))
+			var slip := rad_to_deg(atan2(car.linear_velocity.dot(car.basis.x),car.forward_speed))
+			if trial.passed == trial.rows.size():
+				if finish < 0:
+					finish = tick
+				if absf(slip) > 2 or absf(car.angular_velocity.y) > 0.08:
+					last_unsettled = tick - finish + 1
+			var left := car.tires[0].load_n + car.tires[2].load_n
+			var right := car.tires[1].load_n + car.tires[3].load_n
+			transfer = maxf(transfer, maxf(left,right) / maxf(1,left+right))
+			trace.store_line("%s,%s,%d,%d,%d,%d,%.3f,%.2f,%.3f,%.4f,%.3f,%.3f,%.1f,%.1f" % [
+				car.spec.drivetrain, car.traction_control, kind, side, kmh, tick, d, car.speed_kmh,
+				rad_to_deg(car.steer_angle_rad), car.angular_velocity.y, slip, car.lateral_g, left, right])
+		if not trial.failure.is_empty() or (trial.complete and tick - finish > 240):
+			break
+		# Fixed preview driver. Only steer and operate the pedals.
+		var look := maxf(6, car.speed_mps * 0.52)
+		var ahead := Vector3(side * _path(d+look,kind),0,p.z-look)
+		var local := car.to_local(field.position+ahead)
+		car.ext_steer = clampf(atan2(-5*local.x,local.length_squared()) / car.steering_limit(car.speed_mps),-1,1)
+		var error := kmh/3.6 - car.speed_mps
+		car.ext_throttle = clampf(0.15 + error*0.65,0,1)
+		car.ext_brake = clampf(-error*0.4,0,1)
+	print("%s %d %+d target %d entry %.1f avg %.1f rows %d %s g %.2f yaw %.2f slip %.2f load %.0f%% unsettled %.2f s" % [car.spec.drivetrain,kind,side,kmh,trial.entry_kmh,trial.speed_kmh,trial.passed,trial.failure,peak,yaw,beta,100*transfer,last_unsettled/120.0])
+	if kmh == 60 and (not trial.complete or trial.speed_kmh < 55 or transfer < 0.55 or last_unsettled > 210):
+		push_error("Failed clean reference pass or recovery")
+		failed = true
+	if not trial.complete and trial.failure.is_empty():
+		push_error("Maneuver timed out")
+		failed = true

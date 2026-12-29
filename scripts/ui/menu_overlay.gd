@@ -72,6 +72,8 @@ var _btn_line: Button
 var _btn_air: Button
 var _btn_half: Button
 var _btn_bumps: Button
+var _btn_slalom: Button
+var _btn_lane: Button
 var _split := 0
 var _half_notice := 0.0
 var _pending_car: int = 0
@@ -496,14 +498,24 @@ func _build_ui() -> void:
 		toggle_pause()
 	)
 	_btn_bumps.add_theme_color_override("font_color", Color(0.40, 0.90, 0.87))
-	_btn_air = _add_btn(vb, "Test conditions", func():
-		gm.climate = (gm.climate + 1) % GameManager.AIR.size()
-		_refresh_info()
+	_btn_slalom = _add_btn(vb, "Slalom  •  600 ft", func():
+		gm.start_airfield(_pending_car, false, DrivingTrial.Kind.SLALOM)
+		toggle_pause()
 	)
+	_btn_lane = _add_btn(vb, "Double Lane Change", func():
+		gm.start_airfield(_pending_car, false, DrivingTrial.Kind.LANE_CHANGE)
+		toggle_pause()
+	)
+	for button in [_btn_slalom, _btn_lane]:
+		button.add_theme_color_override("font_color", Color(0.40, 0.90, 0.87))
 	vb = VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(vb)
 	_split = _buttons.size()
+	_btn_air = _add_btn(vb, "Test conditions", func():
+		gm.climate = (gm.climate + 1) % GameManager.AIR.size()
+		_refresh_info()
+	)
 	_btn_line = _add_btn(vb, "Adaptive racing line", func():
 		gm.line_enabled = not gm.line_enabled
 		_refresh_info()
@@ -605,7 +617,7 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.11"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.12"
 	if _lbl_title:
 		var location := "CEDAR FIELD" if gm.mode == GameManager.Mode.AIRFIELD else "ZANE"
 		_lbl_title.text = "RALLY OF LEBANON — %s (%s)" % [location, ver]

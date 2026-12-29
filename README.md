@@ -8,7 +8,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start & 1-Click Cloud Updates (v0.11)
+## Quick Start & 1-Click Cloud Updates (v0.12)
 
 1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
 2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
@@ -35,6 +35,12 @@ In v0.11 the front wheels respond sooner when you ease off deep countersteer. Tr
 - **L2/R2** on the GUO HUA Windows pad show raw and adjusted percentages while paused. Squeeze slowly and watch the count of different readings seen since connection. This is a sample count of distinct values, not the hardware's rated resolution. To adjust one, hold it at your preferred halfway point, leave the other released and choose **Hold L2 or R2 halfway, then press here** with ×. Repeat for the other trigger. Each saved midpoint maps to 50% and retains full range. **Reset L2 and R2 to linear** undoes both.
 
 ## Cedar Field test circuit
+
+For a handling drill, open **Start / Esc**, select a test car and choose **Slalom** or **Double Lane Change**. Start around 60 km/h. The usual racing line gives way to a close-up cone map. The time between the START and TIME boards determines your average speed. Straighten the car and pass through EXIT to confirm the score. Hold Select or press R to try again. Session bests are separate for each drill, car, climate and traction control setting.
+
+- **Slalom** spans 600 ft (182.88 m). Pass the first orange cone on either side, then alternate for all seven. Teal dots show which side to aim for. A touch anywhere on the car invalidates the run.
+- **Double Lane Change** has nine pairs of cones. Drive through the center lane, move left for the middle three pairs, then come back to center. Stay between each pair.
+- **Tire load** shows the share of the total wheel load on each side. Watch it shift to the outside in a turn. F3 shows torque transferred across the front, center and rear differentials in Nm.
 
 Drive across the start line for a timed lap of the 1.74 km loop. Follow the red route on the minimap. Yellow marks the bump lane. Missing checkpoints or leaving the pavement can invalidate a lap. Best laps are separate by drivetrain and test climate for this session. Hold Select or press R to return to the grid.
 
@@ -85,7 +91,7 @@ L3 (left stick click) has no driving action in Your Layout. Setup includes it fo
 
 ---
 
-## What's Inside (v0.11)
+## What's Inside (v0.12)
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
 The game loads prebuilt local data. Scenery follows the available maps, with estimated details where coverage is incomplete.
@@ -174,6 +180,8 @@ godot4 --headless --path . --fixed-fps 120 --script res://tests/verify_tires.gd
 godot4 --headless --path . --script res://tests/verify_racing_line.gd
 godot4 --headless --path . --fixed-fps 120 --script res://tests/measure_evo.gd
 godot4 --headless --path . --fixed-fps 120 --script res://tests/measure_turn_one.gd
+godot4 --headless --path . --fixed-fps 120 --script res://tests/verify_trials.gd
+godot4 --headless --path . --fixed-fps 120 --script res://tests/measure_maneuvers.gd
 
 # Automated OpenGL3 screenshot capture (Linux + Xvfb)
 xvfb-run -a -s "-screen 0 1280x720x24" godot4 --rendering-driver opengl3 --audio-driver Dummy --path . --script res://tests/capture_screenshots.gd

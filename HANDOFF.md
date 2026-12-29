@@ -6,10 +6,16 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated:** `2026-12-29` (by ChatGPT)
-- **Playable release on main:** `v0.10`, build 11, merge commit `b6083da`
-- **Active WIP:** None. Retained `wip/v0.10-grip` at `ee58657` after merging.
+- **Playable release on main:** `v0.11`, build 12, merge commit `aa05300`
+- **Active WIP:** None. Retained `wip/v0.11-recovery` at `4f903b9` after merging.
 
-## Current priority — high-speed fishtailing and Zane jitter
+## Current priority — player feedback on v0.11
+- The player wants realistic handling. Ask how the Evo feels unwinding a fast slide on throttle, whether Zane still jitters, and if so which camera and part of the road. Same car physics on Zane and Cedar Field. Wait for feedback before adding assists or changing tire forces. See [ROADMAP.md](ROADMAP.md) for test details.
+- Fixed the steering rate when unwinding beyond the speed-dependent steering limit. The previous rate dropped as the stick returned, leaving excess countersteer. No new yaw force or automatic correction. With simulated stick and pressure input at ~102 km/h, TC on and full R2, the same 17.4° initial slide reversed 5.1° in v0.10 and 2.8° in v0.11 after 150 ms extra lock. At 65% gas and 300 ms it still reversed 11.3°. Scripted regression only. Physical controller feel remains unverified.
+- SS1 road bake filters local elevation and heading variation over ~5 m, caps elevation correction at 18 cm and adjusts rail posts. The conservative Evo drive peaked at 0.491 g vertically vs 0.679 g before. Rendered spot checks at HUD 1,692 and 1,852 m showed tarmac contact on all four wheels. Camera samples the interpolated car pose on render frames, with reset handling. Physics stays at 120 Hz.
+- Godot 4.8 editor import, simulation, handling, stage, airfield, recovery, tires, bumps, racing line, Evo measurements and camera checks passed on Windows. Run `tests/verify_recovery.gd` at 120 fps and `tests/verify_camera.gd` at 55 fps. Camera also passed at 47, 60 and 144 fps. Actual laptop frame pacing can vary. The installed player copy is separate and updates via Start / Esc → Install Cloud Update.
+
+## Prior diagnostics — v0.10 high-speed fishtailing and Zane jitter
 - Player finds v0.10 handling much better. Reports high-speed kickback when applying throttle and correcting, especially AWD, then fishtailing. Some jitter on Zane. This was a diagnostic session and ideas request. No handling changes, build bump or new install. Confirmed the installed v0.10 car, tire, spec and manager match main. Zane and Cedar Field share the same vehicle. Zane uses the mild preset.
 - **Recovery experiment** — Flat dry surface, 120 Hz, TC on. Accelerate AWD to 105 km/h, then steer 0.39 at 15% throttle for 42 ticks, keep steering with handbrake on for 24 ticks. Release at ~102 km/h, apply 65% throttle and steer −0.85. Start unwinding when yaw rate falls below 60% of the release value, then command clamp(−yaw rate in rad/s, −1, 1). Additional countersteer holds of 0, 18 or 36 ticks produced peak opposite body slip of 0.1°, 13.9° or 64.4°. At 18 ticks and 15% or 100% throttle the AWD reversal reached 8.7° or 15.6°. The coupe reached 8.5° at 65% and 18 ticks. These are scripted inputs after stick shaping. Reproduced a sharp reversal, not proof the oscillation is realistic or unique to AWD. Next test a steering trace with driver reaction delay, compare release of steering range and center coupling before changing grip.
 - **SS1** — Two full Evo runs following verify_stage_drive at original and reduced target speeds. Peak absolute vertical acceleration reached 0.68/0.58 g at ~1,705 m traveled and 0.65/0.56 g at ~1,867 m. Another peak at ~1,528 m. Tarmac throughout. Inspect road mesh slopes, normals and wheel loads around these locations. Distances are integrated vehicle travel, not precise HUD stage distances.
@@ -68,6 +74,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2026-12-29 — ChatGPT** released v0.11 build 12 in `4f903b9`, merged as `aa05300`. Improved steering return, Zane road grades and camera motion. Added AWD recovery, SS1 ride and camera regression checks.
 - **2026-12-29 — ChatGPT:** Recorded v0.10 feedback, AWD slide timing, repeated vertical acceleration peaks on Zane and synthetic chase camera checks. No gameplay changes.
 - **2026-12-29 — ChatGPT:** Diagnosed silent USB input on one PS3 pad. Player confirmed wired GUO HUA works in v0.10. Documentation only.
 - **2026-12-29 — ChatGPT:** Released v0.10 build 11 in `ee58657`, merged as `b6083da`. Dry tire forces, steering recovery, damping, sustained cornering meter and regression checks.

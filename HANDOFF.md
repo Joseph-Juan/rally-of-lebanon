@@ -10,6 +10,8 @@
 - **Active WIP:** None. Retained `wip/v0.11-recovery` at `4f903b9` after merging.
 
 ## Current priority — player feedback on v0.11
+- The player wants ongoing comparisons with well-documented games and real cars. Keep the [reference comparison and Evo scorecard](ROADMAP.md#how-far-are-we-from-the-references) current. Recommended next test is the MotorTrend 600 ft slalom, with cones every 100 ft and a published Evo result of 71.4 mph. Record clean runs in both directions and steering reversal traces before changing handling. No slalom has been built yet.
+- Verified the live build 12 offer from a simulated v0.10 client, extracted the GitHub archive, compared files and passed a fresh Godot 4.8 import and simulation check. Follow-up `82c3fcc` adds developer measurements and documentation only. Quarter mile with TC off was 13.238 s at 103.09 mph. Editor, simulation and measurement checks passed again. No further player update needed.
 - The player wants realistic handling. Ask how the Evo feels unwinding a fast slide on throttle, whether Zane still jitters, and if so which camera and part of the road. Same car physics on Zane and Cedar Field. Wait for feedback before adding assists or changing tire forces. See [ROADMAP.md](ROADMAP.md) for test details.
 - Fixed the steering rate when unwinding beyond the speed-dependent steering limit. The previous rate dropped as the stick returned, leaving excess countersteer. No new yaw force or automatic correction. With simulated stick and pressure input at ~102 km/h, TC on and full R2, the same 17.4° initial slide reversed 5.1° in v0.10 and 2.8° in v0.11 after 150 ms extra lock. At 65% gas and 300 ms it still reversed 11.3°. Scripted regression only. Physical controller feel remains unverified.
 - SS1 road bake filters local elevation and heading variation over ~5 m, caps elevation correction at 18 cm and adjusts rail posts. The conservative Evo drive peaked at 0.491 g vertically vs 0.679 g before. Rendered spot checks at HUD 1,692 and 1,852 m showed tarmac contact on all four wheels. Camera samples the interpolated car pose on render frames, with reset handling. Physics stays at 120 Hz.
@@ -74,6 +76,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2026-12-29 — ChatGPT** added the GT7, DiRT Rally 2.0 and LibreRally comparison and repeatable quarter-mile check in `82c3fcc`. Playable version remains v0.11.
 - **2026-12-29 — ChatGPT** released v0.11 build 12 in `4f903b9`, merged as `aa05300`. Improved steering return, Zane road grades and camera motion. Added AWD recovery, SS1 ride and camera regression checks.
 - **2026-12-29 — ChatGPT:** Recorded v0.10 feedback, AWD slide timing, repeated vertical acceleration peaks on Zane and synthetic chase camera checks. No gameplay changes.
 - **2026-12-29 — ChatGPT:** Diagnosed silent USB input on one PS3 pad. Player confirmed wired GUO HUA works in v0.10. Documentation only.

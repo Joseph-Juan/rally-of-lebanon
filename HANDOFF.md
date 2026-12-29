@@ -6,10 +6,16 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated:** `2026-12-29` (by ChatGPT)
-- **Playable release on main:** `v0.9`, build 10, merge commit `2822272`
-- **Active WIP:** None. Retained `wip/v0.9-telemetry` at `5228158` after merging.
+- **Playable release on main:** `v0.10`, build 11, merge commit `b6083da`
+- **Active WIP:** None. Retained `wip/v0.10-grip` at `ee58657` after merging.
 
-## Current priority — measure grip and tune recovery
+## Current priority — player feedback on v0.10 handling
+- Read [ROADMAP.md](ROADMAP.md) for the measurements, including limitations. Keep graphics on hold. Ask about braking into a bend, front push, power oversteer, countersteer release and the two bump speeds. The user plays via the batch launcher and Install Cloud Update. No controller remap, driver, calibration or save format changes.
+- **What changed** — Shared dry tire force ellipse, time-dependent slide loss and recovery, modest Evo torque trim, more steering range when the driver countersteers, digressive damping and progressive bump stops. No automatic yaw correction. Best sustained three-second lateral g now appears on the teal 60 m skid pad ring. Take the first left at Cedar Field and stay at 58–62 m radius. The launch timer displays only completed straight runs. Stage records remain per car, so existing times may reflect older handling.
+- **Evidence** — v0.9 brake trace was tire limited. Evo 0–60 mph 4.57 s and 60–0 mph 33.38 m. Original lookahead sweep went from 0.822 to 0.885 g. Shorter steering lookahead produced 0.962 g. Keep both tests. At roughly 58 km/h peak vertical acceleration fell from 0.78 to 0.58 g. Slow pass recovery took three more ticks. RWD decisive correction settled in 1.08 s each way, weak correction spun. Physical controller feel needs player feedback.
+- **Verification** — Godot 4.8 editor import and verify_simulation passed, plus handling, Zane and field drives in all cars, bumps, tires, racing line and measure_evo. Rendered the meter at 0.64 g and 70 km/h on the Iris Xe. Next consider split-grip and off-camber braking after feedback. The road-car references are calibration guides, not proof of real-world fidelity.
+
+## Prior v0.9 grip measurements
 - Read [ROADMAP.md](ROADMAP.md) for v0.9 procedure, reference link and limitations. Keep graphics on hold. The player reports working L2/R2 but physical half travel feels nonlinear. The pause screen now reports raw → adjusted and distinct values observed for each trigger. Hold one halfway and choose the halfway button with ×, then repeat for the other. Saved GUO HUA midpoints default to linear. Reset is separate from the PS3 map. Tested independent values 204/100 → 50%/50% after preferences reload. The pad was absent during the v0.9 rendered check. Actual travel resolution still needs player feedback.
 - **Driving** — Adaptive advisory chevrons on SS1 and the Cedar Field circuit with GO, LIFT, BRAKE and target speed. Optional via pause. Free Roam and dedicated bump runs have no line. Next test selects 4/6, 22/30 or 36/52°C air/road when entering either field mode. Zane stays mild. Reset restores tires to air temperature. Test laps are per climate and car. New HUD reports wheel RPM, tread °C, compression, g and 100–0 km/h distance. Select Bump Test for a direct spawn, hold Select to repeat. Driver comparison at 30 and 60 km/h is next.
 - **Evidence** — Godot 4.8 import and verify_simulation passed. Handling, three SS1 drives, three circuit laps, racing line, tires, bumps and measure_evo passed. Rendered SS1, menu, a 165 km/h red braking cue and the bump lane on Iris Xe. Scripted TC-off RWD donuts at 20 s measured FL 23.8°C and RL 126.8°C, RL grip 0.858. The 40 km/h bump drive gave 48.7 mm front compression difference vs zero flat. Thermal constants are estimates, with no wear or pressure changes. See README for test commands.
@@ -51,6 +57,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2026-12-29 — ChatGPT:** Released v0.10 build 11 in `ee58657`, merged as `b6083da`. Dry tire forces, steering recovery, damping, sustained cornering meter and regression checks.
 - **2026-12-29 — ChatGPT:** Released v0.9 build 10 in `5228158`, merged as `2822272`. Added reference measurements, thermal tires, per-wheel display, pedal midpoints, adaptive racing line and suspension lane.
 - **2026-12-29 — ChatGPT:** Released v0.8 build 9 in `ac9b848`, merged as `2baca3f`. Cedar Field, handling changes, GUO HUA analog pedal support and regression tests. Waiting for player feedback.
 - **2026-12-29 — ChatGPT:** Released v0.7 handling trial in `6baaadd`, merged as `d25f24a`. Added the development roadmap, per-wheel dynamics, three test car setups, a pause fix and driving regression tests.

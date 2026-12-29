@@ -9,6 +9,11 @@
 - **Playable release on main:** `v0.10`, build 11, merge commit `b6083da`
 - **Active WIP:** None. Retained `wip/v0.10-grip` at `ee58657` after merging.
 
+## PS3 controller check — 2026-12-29
+- Player has several PS3 pads. Windows and Godot saw the first over USB as **Sony PLAYSTATION(R)3 Controller** (Godot GUID `0300afd34c0500006802000000000000`). Microsoft input.inf was active. Four lights were on but a 70-second direct HID check during player testing received zero reports. Feature reads also failed. Remapping cannot help until Windows delivers input. The USB name alone cannot establish authenticity or a hardware fault.
+- Swapping to **GUO HUA PS3 GamePad** on the same PC brought 49-byte USB reports at about 100 Hz. Saw × and stick movement, the already running game launched its pressure reader and the player confirmed normal input. Both pads use 054C:0268. Keep the exact GUO HUA identity checks. No driver, pairing, preferences, mapping, installed game or game code changes. v0.10 build 11 remains current.
+- The PC has Intel Bluetooth. For a supported original pad see [DsHidMini and BthPS3 setup](https://docs.nefarius.at/projects/DsHidMini/v3/Welcome/Installation-Successful/) and [controller compatibility](https://docs.nefarius.at/projects/BthPS3/About-Controller-Compatibility/). Bluetooth was not tested. Third-party support varies. Both pads share the USB ID, so consider impact on the working wired pad before any future system driver change.
+
 ## Current priority — player feedback on v0.10 handling
 - Read [ROADMAP.md](ROADMAP.md) for the measurements, including limitations. Keep graphics on hold. Ask about braking into a bend, front push, power oversteer, countersteer release and the two bump speeds. The user plays via the batch launcher and Install Cloud Update. No controller remap, driver, calibration or save format changes.
 - **What changed** — Shared dry tire force ellipse, time-dependent slide loss and recovery, modest Evo torque trim, more steering range when the driver countersteers, digressive damping and progressive bump stops. No automatic yaw correction. Best sustained three-second lateral g now appears on the teal 60 m skid pad ring. Take the first left at Cedar Field and stay at 58–62 m radius. The launch timer displays only completed straight runs. Stage records remain per car, so existing times may reflect older handling.
@@ -57,6 +62,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2026-12-29 — ChatGPT:** Diagnosed silent USB input on one PS3 pad. Player confirmed wired GUO HUA works in v0.10. Documentation only.
 - **2026-12-29 — ChatGPT:** Released v0.10 build 11 in `ee58657`, merged as `b6083da`. Dry tire forces, steering recovery, damping, sustained cornering meter and regression checks.
 - **2026-12-29 — ChatGPT:** Released v0.9 build 10 in `5228158`, merged as `2822272`. Added reference measurements, thermal tires, per-wheel display, pedal midpoints, adaptive racing line and suspension lane.
 - **2026-12-29 — ChatGPT:** Released v0.8 build 9 in `ac9b848`, merged as `2baca3f`. Cedar Field, handling changes, GUO HUA analog pedal support and regression tests. Waiting for player feedback.

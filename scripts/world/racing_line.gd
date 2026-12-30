@@ -106,6 +106,8 @@ func _create_markers() -> void:
 	_markers.use_colors = true
 	_markers.instance_count = MAX_MARKERS
 	var display := MultiMeshInstance3D.new()
+	# Marker transforms are rebuilt on the render clock.
+	display.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	display.multimesh = _markers
 	display.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(display)

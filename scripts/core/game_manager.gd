@@ -8,6 +8,8 @@ extends Node3D
 ##   - FREE ROAM MODE (Forza-style open Zan roads, time-of-day, cameras, graphics quality)
 
 enum Mode { RALLY, FREE_ROAM, AIRFIELD }
+const DriveBenchmark = preload("res://scripts/core/drive_benchmark.gd")
+var benchmark: DriveBenchmark
 var airfield: TestAirfield
 var bump_test := false
 var braking_m := 0.0
@@ -151,7 +153,7 @@ func _ready() -> void:
 
 
 func _maybe_auto_calibrate() -> void:
-	if _auto_calibration_shown or not gamepad.is_connected_pad() or gamepad.has_custom_map:
+	if benchmark or _auto_calibration_shown or not gamepad.is_connected_pad() or gamepad.has_custom_map:
 		return
 	_auto_calibration_shown = true
 	if not menu.is_open():
@@ -302,6 +304,9 @@ func _physics_process(delta: float) -> void:
 		stage_line = RacingLine.new()
 		world.add_child(stage_line)
 		stage_line.setup_stage(points)
+	if benchmark:
+		benchmark.drive(vehicle)
+		return
 	if mode == Mode.AIRFIELD and not get_tree().paused:
 		var p := vehicle.position - TestAirfield.ORIGIN
 		if absf(p.x) > 330.0 or absf(p.z) > 420.0 or p.y < -4.0:
@@ -394,6 +399,14 @@ func _show_toast(msg: String) -> void:
 	toast_timer = 2.8
 
 
+func start_benchmark() -> void:
+	if benchmark or not menu.is_open() or menu.is_calibrating():
+		return
+	menu.toggle_pause()
+	benchmark = DriveBenchmark.new()
+	benchmark.begin(self)
+
+
 func _process(delta: float) -> void:
 	if toast_timer > 0.0:
 		toast_timer -= delta
@@ -415,6 +428,16 @@ func _process(delta: float) -> void:
 		return
 
 	var pad_pause: bool = (gamepad != null and gamepad.just_pause)
+	if benchmark:
+		if pad_pause or Input.is_action_just_pressed("pause"):
+			benchmark.failure = "Cancelled"
+		_update_line()
+		if benchmark.frame(self):
+			menu.benchmark_result.text = benchmark.finish(self)
+			menu.benchmark_result.show()
+			benchmark = null
+			menu.toggle_pause()
+		return
 	var pad_back_close: bool = (menu_open and gamepad != null and gamepad.menu_back)
 	if Input.is_action_just_pressed("pause") or pad_pause or pad_back_close:
 		menu.toggle_pause()

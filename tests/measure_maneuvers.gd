@@ -5,6 +5,7 @@ extends SceneTree
 var field: TestAirfield
 var car: RallyVehicle
 var failed := false
+var adaptive := false
 
 func _init() -> void:
 	_run.call_deferred()
@@ -16,6 +17,32 @@ func _run() -> void:
 	car = RallyVehicle.new()
 	car.use_external_input = true
 	root.add_child(car)
+	if "--adaptive" in OS.get_cmdline_user_args():
+		adaptive = true
+		car.set_car(CarSpec.create_for_index(0))
+		car.traction_control = false
+		var sweep := _open_trace("adaptive")
+		var results := {}
+		for kind in [DrivingTrial.Kind.SLALOM, DrivingTrial.Kind.LANE_CHANGE]:
+			var best := 0.0
+			var runs := []
+			# Passing is not monotonic in speed. Test the entire grid.
+			for target in [60, 70, 75, 80, 82, 84, 85, 86, 88, 90, 91, 92, 93, 94, 96, 100, 110, 115]:
+				var left := await _drive(kind, -1, target, sweep)
+				var right := await _drive(kind, 1, target, sweep)
+				runs.append({"target": target, "left": left, "right": right})
+				best = maxf(best, minf(left, right))
+			var label := "slalom" if kind == DrivingTrial.Kind.SLALOM else "lane_change"
+			print("[Adaptive] %s fastest clean both ways %.2f km/h" % [label, best])
+			results[label] = {"best_both_kmh": best, "runs": runs}
+			if best < 75.0:
+				failed = true
+		sweep.close()
+		var report := FileAccess.open("res://.godot/adaptive.json", FileAccess.WRITE)
+		report.store_string(JSON.stringify(results, "  "))
+		report.close()
+		quit(1 if failed else 0)
+		return
 	if "--slalom-ab" in OS.get_cmdline_user_args():
 		car.set_car(CarSpec.create_for_index(0))
 		car.traction_control = false
@@ -59,7 +86,7 @@ func _path(d: float, kind: DrivingTrial.Kind) -> float:
 	return 1.25 * cos(PI * clampf(d, 0.0, 6.0 * DrivingTrial.STEP) / DrivingTrial.STEP) * fade
 
 
-func _drive(kind: DrivingTrial.Kind, side: int, kmh: int, trace: FileAccess, early := false) -> void:
+func _drive(kind: DrivingTrial.Kind, side: int, kmh: int, trace: FileAccess, early := false) -> float:
 	var trial := DrivingTrial.new(kind, side)
 	field.reset_run(car)
 	car.ext_throttle = 0
@@ -97,10 +124,13 @@ func _drive(kind: DrivingTrial.Kind, side: int, kmh: int, trace: FileAccess, ear
 		if not trial.failure.is_empty() or (trial.complete and tick - finish > 240):
 			break
 		# Fixed preview driver. Only steer and operate the pedals.
-		var look := maxf(6, car.speed_mps * (0.49 if early else 0.52))
+		var blend := 1.0 if early else 0.0
+		if adaptive and kind == DrivingTrial.Kind.SLALOM:
+			blend = smoothstep(78.0, 90.0, car.speed_kmh)
+		var look := maxf(6, car.speed_mps * lerpf(0.52, 0.49, blend))
 		# Lead the lateral target so steering reverses sooner. The aim
 		# point is a steering input cue, not the actual path of the car.
-		var aim := 0.8 * _path(d+look+5.0,kind) if early else _path(d+look,kind)
+		var aim := lerpf(1.0, 0.8, blend) * _path(d+look+5.0*blend,kind)
 		var ahead := Vector3(side * aim,0,p.z-look)
 		var local := car.to_local(field.position+ahead)
 		car.ext_steer = clampf(atan2(-5*local.x,local.length_squared()) / car.steering_limit(car.speed_mps),-1,1)
@@ -114,3 +144,4 @@ func _drive(kind: DrivingTrial.Kind, side: int, kmh: int, trace: FileAccess, ear
 	if not trial.complete and trial.failure.is_empty():
 		push_error("Maneuver timed out")
 		failed = true
+	return trial.speed_kmh if trial.complete else 0.0

@@ -73,6 +73,8 @@ var _btn_air: Button
 var _btn_half: Button
 var _btn_bumps: Button
 var _btn_slalom: Button
+var benchmark_result: Label
+var benchmark_button: Button
 var _btn_lane: Button
 var _split := 0
 var _half_notice := 0.0
@@ -552,6 +554,14 @@ func _build_ui() -> void:
 		gm.audio_sys.toggle_mute()
 		_refresh_info()
 	)
+	benchmark_button = _add_btn(vb, "Auto Benchmark  •  60 s  •  Restarts run", gm.start_benchmark)
+	benchmark_button.add_theme_color_override("font_color", Color("66e6de"))
+	benchmark_result = Label.new()
+	benchmark_result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	benchmark_result.add_theme_font_size_override("font_size", 14)
+	benchmark_result.add_theme_color_override("font_color", Color("66e6de"))
+	benchmark_result.hide()
+	columns.get_parent().add_child(benchmark_result)
 	var help := Label.new()
 	help.text = "D-pad   Navigate     •     ×   Choose     •     Start   Resume     •     Select a test to apply car and air temperature"
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -617,7 +627,7 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.12"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.13"
 	if _lbl_title:
 		var location := "CEDAR FIELD" if gm.mode == GameManager.Mode.AIRFIELD else "ZANE"
 		_lbl_title.text = "RALLY OF LEBANON — %s (%s)" % [location, ver]

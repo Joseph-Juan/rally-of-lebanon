@@ -153,6 +153,19 @@ The [600 ft slalom with 100 ft cone spacing](https://www.motortrend.com/reviews/
 
 Run `tests/measure_maneuvers.gd` at 120 fps. The driver follows a fixed preview path with ordinary controls. All three cars completed both mirrored drills with TC on at a 60 km/h target. With TC off the Evo averaged 78.6 km/h (48.8 mph) on the slalom and 78.9 km/h on the lane change at an 80 km/h target. It clipped cones at 85 and 115. The published Evo speed is 71.4 mph. The driver, exit criteria and timing may differ. Improve preview and measure human runs before judging the size of the physical gap. Inspect `.godot/trial_trace.csv` for steering, yaw rate, body sideslip and wheel loads. The slalom peaked at 79% load on one side on the clean 80 km/h target run.
 
+#### How much can steering change the slalom result?
+
+Run `godot4 --headless --path . --audio-driver Dummy --fixed-fps 120 --script res://tests/measure_maneuvers.gd -- --slalom-ab`. Compare `.godot/slalom_baseline.csv` and `.godot/slalom_early.csv`. Both profiles use the same Evo, TC off, pedal logic, surface and scoring. The experimental driver uses 0.49 s preview instead of 0.52 s, samples the lateral target 5 m earlier and scales its amplitude by 0.8. Each cell shows the clean average in km/h or a failure, identical from either starting side.
+
+| Target km/h | 80 | 85 | 90 | 92 | 94 | 115 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Baseline | 78.6 | Contact | Contact | Contact | Contact | Contact |
+| Earlier steering | Contact | Contact | 88.6 | 90.5 | Contact | Contact |
+
+At the same 91.4 km/h entry, the first steering reversal after cone one moved from about 15.4 m to 10.1 m past it. The baseline clipped cone three. Earlier steering cleared all seven and peaked at 0.99 g. This profile was tuned on this course and clips cone one at lower speeds. Neither profile measures the car's absolute limit.
+
+Our timer spans seven cone centers. [MotorTrend describes six cones in another 600 ft test](https://www.motortrend.com/reviews/2000-porsche-carrera-4). The Evo article does not confirm identical timing gates, cone count or exit rules. Check these and compare speed-dependent steering and human traces before using the 114.9 km/h figure to tune grip.
+
 The driven axles use a speed-sensitive clutch model with a preload and separate capacity limits on power and overrun, informed by [KAAZ's differential explanation](https://kaazusa.com/tech-library/the-kaaz-advantage-kaazs-clutch-type-lsd/). The parameters are prototype estimates. Plate friction, wear and heat remain uncalibrated. Center coupling fades as braking increases and releases on handbrake use. No tire grip boost or automatic steering was added. On the Evo the 95 km/h Turn 1 target produced 1.82 m maximum guide error and the 110 target produced 11.44 m. Next compare human throttle and steering timing against the scripted driver.
 
 ## 2. Make the feedback match the car

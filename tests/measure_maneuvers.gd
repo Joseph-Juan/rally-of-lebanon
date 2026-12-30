@@ -1,6 +1,7 @@
 extends SceneTree
 ## Fixed preview driver, dry pad. Higher-speed misses are measurements.
 ## Compare both steering directions with --fixed-fps 120.
+## Append -- --slalom-ab for a paired Evo steering experiment.
 var field: TestAirfield
 var car: RallyVehicle
 var failed := false
@@ -15,8 +16,20 @@ func _run() -> void:
 	car = RallyVehicle.new()
 	car.use_external_input = true
 	root.add_child(car)
-	var trace := FileAccess.open("res://.godot/trial_trace.csv", FileAccess.WRITE)
-	trace.store_line("car,tc,kind,side,target,tick,distance_m,speed_kmh,steer_deg,yaw_rad_s,beta_deg,g,left_load_n,right_load_n")
+	if "--slalom-ab" in OS.get_cmdline_user_args():
+		car.set_car(CarSpec.create_for_index(0))
+		car.traction_control = false
+		for early in [false, true]:
+			var profile := "early" if early else "baseline"
+			print("Evo slalom driver: ", profile)
+			var paired := _open_trace("slalom_" + profile)
+			for side in [-1, 1]:
+				for target in [80, 85, 90, 92, 94, 115]:
+					await _drive(DrivingTrial.Kind.SLALOM, side, target, paired, early)
+			paired.close()
+		quit(1 if failed else 0)
+		return
+	var trace := _open_trace("trial_trace")
 	for index in CarSpec.CAR_COUNT:
 		car.set_car(CarSpec.create_for_index(index))
 		for kind in [DrivingTrial.Kind.SLALOM, DrivingTrial.Kind.LANE_CHANGE]:
@@ -33,6 +46,12 @@ func _run() -> void:
 	quit(1 if failed else 0)
 
 
+func _open_trace(label: String) -> FileAccess:
+	var trace := FileAccess.open("res://.godot/%s.csv" % label, FileAccess.WRITE)
+	trace.store_line("car,tc,kind,side,target,tick,distance_m,speed_kmh,steer_deg,yaw_rad_s,beta_deg,g,left_load_n,right_load_n")
+	return trace
+
+
 func _path(d: float, kind: DrivingTrial.Kind) -> float:
 	if kind == DrivingTrial.Kind.LANE_CHANGE:
 		return -3.15 * (smoothstep(8.0, 40.0, d) - smoothstep(44.0, 78.0, d))
@@ -40,7 +59,7 @@ func _path(d: float, kind: DrivingTrial.Kind) -> float:
 	return 1.25 * cos(PI * clampf(d, 0.0, 6.0 * DrivingTrial.STEP) / DrivingTrial.STEP) * fade
 
 
-func _drive(kind: DrivingTrial.Kind, side: int, kmh: int, trace: FileAccess) -> void:
+func _drive(kind: DrivingTrial.Kind, side: int, kmh: int, trace: FileAccess, early := false) -> void:
 	var trial := DrivingTrial.new(kind, side)
 	field.reset_run(car)
 	car.ext_throttle = 0
@@ -78,8 +97,11 @@ func _drive(kind: DrivingTrial.Kind, side: int, kmh: int, trace: FileAccess) -> 
 		if not trial.failure.is_empty() or (trial.complete and tick - finish > 240):
 			break
 		# Fixed preview driver. Only steer and operate the pedals.
-		var look := maxf(6, car.speed_mps * 0.52)
-		var ahead := Vector3(side * _path(d+look,kind),0,p.z-look)
+		var look := maxf(6, car.speed_mps * (0.49 if early else 0.52))
+		# Lead the lateral target so steering reverses sooner. The aim
+		# point is a steering input cue, not the actual path of the car.
+		var aim := 0.8 * _path(d+look+5.0,kind) if early else _path(d+look,kind)
+		var ahead := Vector3(side * aim,0,p.z-look)
 		var local := car.to_local(field.position+ahead)
 		car.ext_steer = clampf(atan2(-5*local.x,local.length_squared()) / car.steering_limit(car.speed_mps),-1,1)
 		var error := kmh/3.6 - car.speed_mps

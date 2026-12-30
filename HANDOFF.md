@@ -6,10 +6,15 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated:** `2026-12-30` (by ChatGPT)
-- **Playable release on main:** `v0.12`, build 13, merge commit `3dc388a`
-- **Active WIP:** None. Retained `wip/v0.12-driving-tests` at `c2fd306` after merging.
+- **Playable release on main:** `v0.13`, build 14, `abb27a9`
+- **Active WIP:** None. Retained `wip/v0.13-benchmark`.
 
-## Current priority — player feedback on v0.12
+## Current priority — v0.13
+- Start / Esc → Auto Benchmark. This restarts the run, drives the Evo for 30 simulated seconds each on Zan and Cedar Field, then restores setup and mode. Start / Esc cancels. Exclude four warm-up seconds per route. Low FPS uses the slowest 1% of wall intervals. Hitches exceed 50 ms. See user://drive_benchmarks.jsonl for distances, render CPU/GPU times, physics monitor and Godot static allocation. Headless and fixed FPS checks do not save a score.
+- Run `python tools/validate_driving.py <Godot-console-path>` after import for each release. See `.godot/driving-14.json`. Windows editor, simulation, Evo, both mirrored drills, Turn 1, bumps, recovery, cancellation and rendering passed. At 720p High on Iris Xe, offscreen window, vsync off, dummy audio, final averages 65.7/50.7 FPS with lows 26.9/7.1 and 3/89 hitches. Earlier run varied substantially. Repeat before attributing stutters. No handling changes. Adaptive slalom cleared through 92 target, 90.48 average. Double lane change best 80.84. Neither is a physical ceiling.
+- Next investigate frame spikes and tire response before graphics. Keep 120 Hz physics. Helium supplied frame statistics cases via background CLI.
+
+## Previous release — v0.12
 - Ask about the two drills, power-on versus lift-off behavior and Turn 1 with the actual controller. Start around 60 km/h in Slalom or Double Lane Change. Pass the first slalom cone on either side, then alternate. Clear the EXIT boards straight. Hold Select or press R to retry. Read the [v0.12 results](ROADMAP.md#v012--slalom-lane-changes-and-differential-response) before tuning.
 - The axle model now limits lock by preload, drive or overrun torque and wheel inertia. Center transfer fades with the brake pedal. Prototype parameters, no global tire grip or steering changes. Live tire load in the HUD and F3 differential torque. All cars use these changes at both venues. Evo guide error at 95/110 km/h targets was 1.82/11.44 m in Turn 1. Real pad feel remains untested.
 - All three cars cleared both drills in both directions at a 60 km/h target. The double lane change is a custom drill. Contact fails scoring without simulated cone impacts.
@@ -91,6 +96,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2026-12-30 — ChatGPT** released v0.13 build 14 in `abb27a9`. Automatic benchmark and adaptive driving report.
 - **2026-12-30 — ChatGPT** added a developer-only steering comparison in `a05d659`. All 24 paired runs completed, including expected contacts. Standard maneuvers, editor import and simulation passed on Windows. Helium checked the path calculation through the background CLI. No gameplay changes or build bump.
 - **2026-12-29 — ChatGPT** released v0.12 build 13 in `c2fd306`, merged as `3dc388a`. Added slalom, double lane change, load display, power/coast differential response and repeatable tests.
 - **2026-12-29 — ChatGPT** installed and tested the background CLI. Added the usage guard and collaboration rules in `bcd3f39`. Developer tools only, v0.11 build 12 unchanged.

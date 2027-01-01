@@ -6,10 +6,16 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated:** `2027-01-01` (by ChatGPT)
-- **Playable release on main:** `v0.13`, build 14, `abb27a9`
-- **Active WIP:** None. Retained `wip/v0.13-benchmark`.
+- **Playable release on main:** `v0.13.1`, build 15, `5c4153c`
+- **Active WIP:** None. Retained `wip/v0.13.1-frame-pacing`.
 
-## Current priority — v0.13
+## Current priority — player feedback on v0.13.1
+- [Performance patch and paired results](ROADMAP.md#v0131-frame-pacing-and-handling-parity). Default Balanced keeps full foliage with 2× MSAA and one 110 m shadow projection. High restores 4× MSAA and two splits. Start / Esc → 60 FPS limit is optional, off by default, session only. Auto Benchmark is now bottom left. Developer timing flags take priority. No change to VSync, 120 Hz simulation, vehicle physics, collisions or controller response code.
+- Body shadows combine opaque double-sided panels after wheel reparenting. Flat Cedar surfaces and far hills no longer cast. Zan minimap caches its points. Windows Iris Xe 720p offscreen, VSync off, dummy audio. At matched 60 FPS caps, old High → new Balanced hitches over 50 ms went from 16 → 0 on Zan and 0 → 0 on Cedar. Cedar median GPU 8.89 → 5.82 ms. Second Balanced release benchmark capped at 120 averaged 83.7/117.8 FPS with 0/0 hitches. Offscreen runs can still report window focus. Foreground play with the physical pad remains unverified. Check player feedback before moving to v0.14. External GPU contention can still cause stalls.
+- Godot 4.8 editor, standard and verbose simulations, manifest and ZIP check, camera, line, trials, handling and full airfield laps passed. Rendered both sites and tested all presets and the limiter. The intermittent two-instance exit warning in some runs did not recur in verbose simulation. `tools/validate_driving.py` passed. All 48,402 adaptive CSV rows, Evo, Turn 1, bump and recovery logs matched v0.13. The report now parses Turn 1 and bump rows.
+- Helium provided a background review of cap precedence, metric isolation, workload and handling parity. The review and quota log completed before a temporary directory cleanup recursion error on Windows. Do not repeat the model call for this error.
+
+## Previous release — v0.13
 - Start / Esc → Auto Benchmark. This restarts the run, drives the Evo for 30 simulated seconds each on Zan and Cedar Field, then restores setup and mode. Start / Esc cancels. Exclude four warm-up seconds per route. Low FPS uses the slowest 1% of wall intervals. Hitches exceed 50 ms. See user://drive_benchmarks.jsonl for distances, render CPU/GPU times, physics monitor and Godot static allocation. Headless and fixed FPS checks do not save a score.
 - Run `python tools/validate_driving.py <Godot-console-path>` after import for each release. See `.godot/driving-14.json`. Windows editor, simulation, Evo, both mirrored drills, Turn 1, bumps, recovery, cancellation and rendering passed. At 720p High on Iris Xe, offscreen window, vsync off, dummy audio, final averages 65.7/50.7 FPS with lows 26.9/7.1 and 3/89 hitches. Earlier run varied substantially. Repeat before attributing stutters. No handling changes. Adaptive slalom cleared through 92 target, 90.48 average. Double lane change best 80.84. Neither is a physical ceiling.
 - [Frame investigation](ROADMAP.md#v013-frame-pacing-investigation) in `65dad12`. Windows Godot 4.8 developer probe `tests/trace_frames.gd` writes `.godot/frame_times.csv`. Use a real renderer and append `-- cedar` for Cedar alone. One normal run had 64 Cedar hitches, averaging 77.5 ms drawing versus 4.7 ms in the physics interval. All 69 Zan hitches in that run were also draw-dominated. Cedar varied from zero hitches to 40 when started alone. A second rendering process reproduced the symptom and stopping its drawing coincided with recovery. The original 89-hitch trace lacks evidence to identify a particular application or driver. Offscreen results cannot establish foreground performance.
@@ -97,6 +103,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2027-01-01 — ChatGPT** released v0.13.1 build 15 in `5c4153c`, improved rendering and verified physics parity. No v0.14 work started.
 - **2027-01-01 — ChatGPT** investigated Cedar Field frame stalls with paired routes, Cedar alone, a 60 FPS cap and a temporary second renderer. Added developer-only trace and findings in `65dad12`. Main stays v0.13 build 14.
 - **2026-12-30 — ChatGPT** released v0.13 build 14 in `abb27a9`. Automatic benchmark and adaptive driving report.
 - **2026-12-30 — ChatGPT** added a developer-only steering comparison in `a05d659`. All 24 paired runs completed, including expected contacts. Standard maneuvers, editor import and simulation passed on Windows. Helium checked the path calculation through the background CLI. No gameplay changes or build bump.

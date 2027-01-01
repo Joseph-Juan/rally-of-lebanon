@@ -38,9 +38,9 @@ extends Resource
 
 # Forced induction, afterfire, gearbox, tires & chassis
 @export var turbo_whistle_gain: float = 0.030
-@export var turbo_freq_hz: Vector2 = Vector2(1950.0, 3450.0)
+@export var turbo_freq_hz: Vector2 = Vector2(1150.0, 2450.0)
 @export var bov_flutter_gain: float = 0.115
-@export var bov_flutter_hz: Vector2 = Vector2(19.0, 10.5)
+@export var bov_flutter_hz: Vector2 = Vector2(14.0, 7.0)
 @export var afterfire_gain: float = 0.40
 @export var overrun_burble: float = 0.28
 @export var gearbox_whine_gain: float = 0.025

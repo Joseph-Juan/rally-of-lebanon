@@ -47,6 +47,12 @@ func _reset_audio_state() -> void:
 	audio._prev_comp_tick = [0.08, 0.08, 0.08, 0.08]
 	audio._prev_throttle = 0.0
 	audio._prev_boost = 0.0
+	audio._turbo_flow = 0.0
+	audio._pop_rise = 0.0
+	audio._last_flame = false
+	audio._front_slip = 0.0
+	audio._rear_slip = 0.0
+	audio._rng.seed = 94203
 	audio._bov_timer = 0.0
 	audio._burble_env = 0.0
 	audio._backfire_env = 0.0
@@ -208,6 +214,34 @@ func _silence_tires() -> void:
 		t.slip_power_w = 0.0
 
 
+# Match the entire throttle trace, combustion sequence and filter history.
+# Only the pressure release is disabled in the reference render.
+func _lift_capture(enable_valve: bool) -> Dictionary:
+	_reset_audio_state()
+	_silence_tires()
+	var synth := RallyAudio.new()
+	synth.vehicle = car
+	synth._rng.seed = 4242
+	synth._smooth_rpm = 4800.0
+	car.motor.rpm = 4800.0
+	car.throttle_in = 1.0
+	car.motor.boost_bar = 1.2 if car.spec.max_boost_bar > 0.0 else 0.0
+	var gain := car.spec.audio.bov_flutter_gain
+	if not enable_valve:
+		car.spec.audio.bov_flutter_gain = 0.0
+	for i in 12:
+		synth.render_frames(368, DT, false)
+	car.throttle_in = 0.0
+	car.motor.boost_bar = 0.0
+	var buf := PackedVector2Array()
+	for i in 24:
+		buf.append_array(synth.render_frames(368, DT, false))
+	var active := synth._bov_timer > 0.0
+	car.spec.audio.bov_flutter_gain = gain
+	synth.free()
+	return {"active": active, "power": _band_power(_mono(buf), 900.0, 2200.0, 30.0)}
+
+
 func _run() -> void:
 	car = RallyVehicle.new()
 	car.use_external_input = true
@@ -283,43 +317,51 @@ func _run() -> void:
 		_check(load_rms > coast_rms * 1.5, car.spec.drivetrain + " WOT RMS <= 1.5x coast")
 		_check(load_mid > coast_mid * 1.5, car.spec.drivetrain + " WOT mid power <= 1.5x coast")
 
-		# BOV isolation test (seed RNG so stochastic overrun burble stays matched)
-		_reset_audio_state()
-		_silence_tires()
-		audio._rng.seed = 4242
-		car.motor.rpm = 4800.0
-		audio._smooth_rpm = 4800.0
-		car.throttle_in = 0.0
-		audio._smooth_load = 0.12
-		var no_bov: float = _band_power(_mono(_capture_settled(2000, 8192)), 900.0, 2200.0, 60.0)
-		_reset_audio_state()
-		_silence_tires()
-		audio._rng.seed = 4242
-		car.motor.rpm = 4800.0
-		audio._smooth_rpm = 4800.0
-		car.throttle_in = 1.0
-		car.motor.boost_bar = 1.2 if car.spec.max_boost_bar > 0.0 else 0.0
-		audio.render_frames(368, DT, false)
-		car.throttle_in = 0.0
-		car.motor.boost_bar = 0.0
-		audio.render_frames(64, DT, false)
-		var bov_active_after_lift: bool = audio._bov_timer > 0.0
-		var with_bov: float = _band_power(_mono(_capture_settled(336, 8192)), 900.0, 2200.0, 60.0)
+		var no_bov: float = _lift_capture(false).power
+		var lift := _lift_capture(true)
+		var with_bov: float = lift.power
+		var bov_active_after_lift: bool = lift.active
 		if car.spec.max_boost_bar > 0.0:
 			print("[AWD] BOV lift 900-2200 Hz ratio %.2fx" % (with_bov / maxf(no_bov, 1e-12)))
 			_check(bov_active_after_lift and with_bov > no_bov * 2.0, "Evo BOV flutter did not raise 900-2200 Hz power")
 		else:
 			_check(not bov_active_after_lift and absf(with_bov - no_bov) / maxf(no_bov, 1e-12) < 0.08, car.spec.drivetrain + " NA car produced fake BOV noise (ratio=%.3f)" % (with_bov / maxf(no_bov, 1e-12)))
 
-	# 3. Tarmac tire scrub vs resonant stick-slip squeal (anti-rustling proof)
+	# A single visual exhaust flame should produce one decaying pressure pulse.
+	car.set_car(CarSpec.create_for_index(0))
+	_reset_audio_state()
+	_silence_tires()
+	car.motor.rpm = 5300.0
+	car.throttle_in = 0.4
+	audio.render_frames(368, DT, false)
+	car.backfire_timer = 0.12
+	audio.render_frames(368, DT, false)
+	var pop_start := audio._backfire_env
+	for i in 11:
+		car.backfire_timer -= DT
+		audio.render_frames(368, DT, false)
+	_check(pop_start > 0.1 and audio._backfire_env < 0.08 * pop_start, "Visual flame repeatedly retriggered exhaust pop")
+
+	# 3. Tarmac, tire slip and isolated compressor airflow.
 	var evo_quiet := CarSpec.create_for_index(0)
 	evo_quiet.audio = CarAudioSpec.create_turbo_i4_rally()
 	evo_quiet.audio.engine_gain = 0.0
 	evo_quiet.audio.exhaust_gain = 0.0
 	evo_quiet.audio.gearbox_whine_gain = 0.0
+	car.set_car(evo_quiet)
+	_reset_audio_state()
+	_silence_tires()
+	car.throttle_in = 1.0
+	car.motor.spool = 1.0
+	car.motor.boost_bar = 1.2
+	var air := _capture_settled(14000, 8192)
+	var air_rms := _rms_mono(air)
+	var tone := _goertzel_power(_mono(air), evo_quiet.audio.turbo_freq_hz.y)
+	var tone_ratio := tone / maxf(air_rms * air_rms, 1e-12)
+	print("[Compressor] rms %.4f, centre tone ratio %.5f" % [air_rms, tone_ratio])
+	_check(air_rms > 0.004 and tone_ratio < 0.015, "Compressor silent or dominated by a pure tone")
 	evo_quiet.audio.turbo_whistle_gain = 0.0
 	evo_quiet.audio.bov_flutter_gain = 0.0
-	car.set_car(evo_quiet)
 
 	# 3a. Straight rolling 90 km/h
 	_reset_audio_state()
@@ -344,7 +386,7 @@ func _run() -> void:
 	_check(scrub_mid > roll_mid * 2.5, "Tire scrub groan did not rise > 2.5x in 250-650 Hz")
 	_check(scrub_hiss / maxf(scrub_tot, 1e-12) < 0.15, "Tire scrub has too much > 2.2 kHz hiss (%.3f)" % (scrub_hiss / maxf(scrub_tot, 1e-12)))
 
-	# 3c. Heavy tarmac slide (> 95% demand, 4.5 m/s slip) -> spectral crest > 8.0
+	# 3c. The slide should resonate without collapsing into a narrow whistle.
 	for i in 4:
 		car.tires[i].force = Vector2(0.0, 3680.0)
 		car.tires[i].scrub = 4.5
@@ -357,6 +399,8 @@ func _run() -> void:
 		100.0 * scrub_hiss / maxf(scrub_tot, 1e-12)
 	])
 	_check(float(st_slide["crest"]) > 8.0, "Heavy tire slide lacks resonant squeal crest (got %.2f <= 8.0)" % float(st_slide["crest"]))
+
+	_check(float(st_slide["crest"]) < 25.0, "Tire squeal has become too tonal")
 
 	# 3d. Front-only vs rear-only squeal pitch separation
 	_reset_audio_state()

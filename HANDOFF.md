@@ -6,10 +6,26 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated** 2027-01-01 by Antigravity
-- **Playable release on main** `v0.18`, build 22, `5031259` merged as `419e28e`
-- **Active WIP** None. Retained `wip/v0.18-physics-polish`.
+- **Playable release on main** `v0.19`, build 23, `1306f85` merged as `895744a`
+- **Active WIP** None. Retained `wip/v0.19-audio-overhaul`.
 
-## Current priority — v0.18 player feedback
+## Current priority — v0.19 player feedback
+
+- Released through **Start / Esc → Install Cloud Update** (`version.json` build `23`). See [ROADMAP.md](ROADMAP.md#v019--data-driven-vehicle-audio-architecture-stick-slip-tire-squeal-and-surface-synthesis) for research references, architecture details, and spectral measurements.
+- **What changed:**
+  - **Data-Driven `CarAudioSpec` (`scripts/vehicles/car_audio_spec.gd`, `CarSpec.audio`):** Every car now carries its own audio resource so adding future cars (`I3`, `I4`, `Boxer-4`, `I5`, `I6`, `V8`) requires zero edits to `RallyAudio`. Built-in presets cover all 3 active cars (`Evo VIII` turbo I4, `Hatch 1.6` NA screamer, `Coupe 2.4` NA sport) plus ready-to-use `Boxer-4` UEL, `I3` Rally4 turbo, and `I6` sport presets. Engine excitation concepts adapt Baldan et al. (2015) and `DasEtwas/enginesound` (MIT; `licenses/enginesound-MIT.txt`), layered in the dual `Engine/Induction` + `Exhaust` model from BeamNG's `Engine Sound Tuning` docs.
+  - **Overhauled `RallyAudio` (`scripts/vehicles/rally_audio.gd`):** Pre-bakes 512-sample zero-mean 720° Otto-cycle wavetables on car load (`O(1)` runtime, zero per-frame allocations in playback), feeds a fixed-length 256-sample 1D muffler waveguide + trapezoidal zero-delay SVFs, and adds camera-perspective weighting (`Chase`, `Close Chase`, `Hood`, `Bumper`).
+  - **Physical Tire, Surface & Mechanical Synthesis:** Replaced `v0.18`'s white-noise "rustling" with tarmac torus cavity hum (`215 Hz`), low-mid rubber tread-shear scrub (`< 820 Hz` LP, `0.1%` hiss), and dual-axle asymmetric stick-slip formant squeal (front understeer pitched higher than rear drift, stereo-panned L/R by wheel slip work). Added dirt/shoulder rumble, crushed-gravel slide crunch, stochastic metallic wheel-arch stone-spray pings (`2450 Hz`), curb/shift chassis thuds (`74 Hz`), turbo spool + decaying-rate BOV flutter, clutch-coupled rally gearbox whine, overrun burble, and stereo wind rush.
+  - **4-Level Saved Audio Volume (`MenuOverlay`, `GameManager`, `RallyAudio`):** Replaced `"Toggle Audio Mute (V)"` in-place (zero added menu height) with **Audio Volume • 100% / 70% / 40% / MUTED (V Mute) ›**, persisted in `user://audio_prefs.cfg`.
+- **Verification (Linux Godot 4.8.stable headless, 120 Hz):**
+  - Editor import, `tools/validate_driving.py --headless` (now includes `verify_audio`; wrote `.godot/driving-23-headless.json`), `verify_simulation.gd` (`build=23 ver=v0.19`; known intermittent 2-object exit warning), `verify_audio.gd`, `verify_tires.gd`, `verify_handling.gd`, `verify_stage_drive.gd`, `verify_airfield.gd`, `verify_camera.gd` (55 FPS), `verify_racing_line.gd`, and `verify_trials.gd` all exited `0` with zero `ERROR:` lines.
+  - Audio spectral highlights: `I4 = 120.0 Hz`, `I3 = 90.0 Hz`, `I6 = 180.0 Hz`, `Boxer-4` `60/120 Hz` ratio `0.230` vs `I4 0.009` (`25.6×` stronger 1× crank rumble); WOT/coast RMS `3.88× / 3.06× / 3.38×`; `AWD` BOV lift `3.13×` (`FWD/RWD` NA zero BOV); tarmac tire squeal spectral crest `39.27×` with `0.1%` scrub hiss; front vs rear squeal `1170 / 1089 Hz` vs `850 / 857 Hz`; stereo slide `L/R 0.3481/0.0882` vs `0.0904/0.3630`; dirt `1.8–3.6 kHz` `59.2×` tarmac with `4.75` pebble crest; curb thump `36.21×`.
+  - Physics parity unchanged: Evo `0–60 mph 4.55 s`, `60–0 mph 33.63 m`, `skidpad 0.961 g`, `1/4 mi 13.169 s @ 105.99 mph`, `slalom 89.51 km/h`, `lane change 79.07 km/h`.
+  - Note: Subjective listening quality on laptop speakers/headphones and live Windows frame times remain to be verified by the player.
+- **Player checks to ask for:** (1) Tarmac near-limit rubber scrub vs hard slide squeal (no rustling!), front push vs rear drift pitch; (2) Dirt/shoulder gravel crunch & pebble pings + curb thumps; (3) All 3 cars (`Evo VIII` turbo/BOV vs `Hatch 1.6` screamer vs `Coupe 2.4` deeper NA note) across Chase / Hood / Bumper views; (4) `Audio Volume` selector (`100% / 70% / 40% / MUTED`) and `V` mute restore.
+- **Next milestone:** `v0.20` — **Optimization & Smoothness Pass (before graphics)** → `v0.21+` Lebanese Walls, Props & Textures → Final Realistic Lebanese Map.
+
+## Previous release — v0.18
 
 - Released through **Start / Esc → Install Cloud Update** (`version.json` build `22`). See [ROADMAP.md](ROADMAP.md#v018--stop-rock-dynamics-3-ray-circular-wheel-contact-left-foot-braking-and-gentler-ps3-vibration) for full details and measurements.
 - **What changed:**

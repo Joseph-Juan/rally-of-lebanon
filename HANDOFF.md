@@ -6,17 +6,26 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated** 2027-01-01 by Codex
-- **Playable release on main** `v0.15`, build 18, `f2f36e2` merged as `f5d7320`
-- **Active WIP** None. Retained `wip/v0.15-suspension`.
+- **Playable release on main** `v0.16`, build 19, `f6776f6` merged as `de2e47e`
+- **Active WIP** None. Retained `wip/v0.16-drivetrain`.
 
-## Current priority — player feedback on v0.15
+## Current priority — player feedback on v0.16
+
+- The player confirmed that v0.15 handling improved a lot, the Sony PS3 pad can hold 30% and 50% inputs accurately and vibration is working. Keep this input setup. No controller, driver, vibration, tire, suspension, camera or physics tick changes in v0.16. The player updates through **Start / Esc → Install Cloud Update**.
+- The player requested realism informed by other driving games. See [design references, setup estimates and v0.16 results](ROADMAP.md#v016--engine-and-drivetrain). Codex integrated and tested the drivetrain. Helium suggested passive energy, chatter and turbo decay tests. The Evo combines an RS five-speed with US road-car torque and power anchors. The other cars have separate estimated curves. No external runtime dependency.
+- New `scripts/vehicles/powertrain.gd` couples crank inertia and a torque-limited automatic clutch to the four wheels. It handles blips, shift cuts, anti-stall, engine braking and separate spool and intake pressure. Gear selection and TC remain in `RallyVehicle`. The hatch retains preload when its one-way differential unloads. F3 shows engine and clutch torque, clutch engagement and slip, spool and shift/launch state. Rendered HUD checked on Zan and Cedar.
+- Godot 4.8 Windows editor and simulation passed, including build 19 manifest and ZIP extraction. One simulation run printed a two-object shutdown warning. The verbose repeat passed cleanly. Camera, line, trials, tire/pedal, handling, all three SS1 drives and all three Cedar laps passed. Full `tools/validate_driving.py` passed, now including `verify_powertrain.gd`. Local report `.godot/driving-19.json`. The isolated test profile was used and the temporary override removed.
+- Evo brake launch 0–60 mph in 4.55 s, braking 33.72 m, skidpad 0.961 g, TC-off quarter 13.169 s at 105.99 mph. Balanced 1280×720 benchmark averaged 70.3 FPS on Zan and 101.3 on Cedar with zero frames over 50 ms. Some headless tests overlapped the benchmark. Treat this as a smoke test, not a performance improvement claim.
+- Next, listen for player feedback on standing starts with and without TC, acceleration after brief and sustained lifts, gear changes and engine braking. The slalom gap and braking distance remain open calibration questions. No v0.17 scope agreed yet.
+
+## Previous release — v0.15
 
 - The player requested a review of Antigravity's v0.14 and the next chassis milestone. Update through **Start / Esc → Install Cloud Update**. The installed copy was left alone.
 - Reproduced the v0.14 tire, split-grip braking, bump, Evo and SS1 tests on Windows. Kept the tire force curves. Corrected stale surface and load readings in the air and F3 camber that omitted chassis lean. Added tire flex in mm and a readable background. Verified both tracks in rendered screenshots.
 - All three cars now share road movement between pressure-dependent tire flex and suspension travel. Each has its own roll centers and anti-dive and anti-squat settings. The forces act at the road with a one-tick delay on bar and linkage inputs. Helium suggested independent load and moment checks. Codex implemented and tested them. See [measurements and model limits](ROADMAP.md#v015--suspension-and-chassis). Rates and geometry are estimates with massless vertical hubs.
 - Windows Godot 4.8 editor and simulation passed with build 18 and ZIP extraction. Camera at 55 FPS, handling, tire and pedal, racing line, trials, airfield and three SS1 drives passed. The full `tools/validate_driving.py` run now includes `verify_suspension.gd` in addition to Evo, maneuvers, Turn 1, bumps, recovery and the rendered benchmark. Isolated settings were used. Local report is `.godot/driving-18.json`.
 - At 57.6 km/h the Evo's peak bump dropped from 0.580 to 0.488 g and wheel samples below 100 N fell from 267 to 98. Settling took 40 ticks vs 39. Evo skidpad 0.957 g, slalom 89.66 km/h, delayed Turn 1 cue 2.62 m. At 1280×720 Balanced the Iris Xe averaged 57.9 FPS on Zan and 79.0 on Cedar Field with 1% lows of 39.2 and 48.6 and zero frames over 50 ms on both measured routes.
-- Check player impressions on the bump lane, Zan and steering release after Turn 1. The new chassis has automated coverage and still needs player feel feedback. Next planned milestone is v0.16 engine and drivetrain. Preserve the existing PS3 mapping, FPS display and 120 Hz simulation.
+- Player feedback on the v0.15 driving feel and controller was positive. See the v0.16 notes above.
 
 ## Previous release — v0.14
 - Released **v0.14 (build 17)** via `Start / Esc → Install Cloud Update`: comprehensive four-tire (`FL`, `FR`, `RL`, `RR`) contact physics while keeping the existing Godot rigid-body integration, suspension (`v0.15`), and drivetrain (`v0.16`) architecture intact. See [v0.14 results and v0.14–v0.16 roadmap](ROADMAP.md#v014--four-tire-contact-physics-surface-slip-alignment-pressure-and-wear).

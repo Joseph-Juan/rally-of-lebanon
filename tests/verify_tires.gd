@@ -18,6 +18,9 @@ func _run() -> void:
 	_combined_slip(spec)
 	_surface_profiles(spec)
 	_pressure_and_wear(spec)
+	var airborne := RallyTire.new()
+	airborne.step(spec, 1.0 / 120.0, Vector2.ZERO, 0, 0, 0, 0, 0, false, 22, 30, -1, "none")
+	_check(airborne.surface == "none" and airborne.force == Vector2.ZERO, "stale road contact in air")
 	await _camber_symmetry(spec)
 	await _split_grip_braking()
 	var dt := 1.0 / 120.0

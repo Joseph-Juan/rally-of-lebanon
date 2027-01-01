@@ -222,9 +222,9 @@ This compares the old and new defaults. Background workloads vary. A single zero
 
 | Milestone | Focus | Scope boundaries |
 | --- | --- | --- |
-| **v0.14 (current)** | Tires, grip, sliding, understeer/oversteer and recovery | Four independent contact patches (`FL`, `FR`, `RL`, `RR`), surface-specific Pacejka slip and slide-loss curves (`tarmac`, `shoulder`, `dirt`), per-surface ABS windows, smooth `tanh` load sensitivity, load/pressure-dependent lateral carcass relaxation, 3D dynamic camber & static toe per car, Pacejka sign-crossing pneumatic trail `Mz`, gas-law hot inflation pressure (`bar`), slip-work tread wear (`%`), split-grip tarmac/dirt braking verification, and 5-column `WheelTable` + `F3` telemetry. |
-| **v0.15 (next)** | Suspension and chassis | Dynamic weight-transfer geometry (roll centers, anti-dive/anti-squat pitch), rough-road bump absorption and rebound control on Lebanese mountain tarmac, body roll coupling, and high-speed chassis stability. |
-| **v0.16 (after v0.15)** | Engine and drivetrain | Transmission ratio and shift-cut dynamics, clutch engagement and flywheel inertia, front/center/rear differential lock and coast refinement, turbocharger boost transient/lag fidelity, and closed-throttle engine braking. |
+| **v0.14 (released)** | Tires, grip, sliding, understeer/oversteer and recovery | Four independent contact patches (`FL`, `FR`, `RL`, `RR`), surface-specific Pacejka slip and slide-loss curves (`tarmac`, `shoulder`, `dirt`), per-surface ABS windows, smooth `tanh` load sensitivity, load/pressure-dependent lateral carcass relaxation, 3D dynamic camber & static toe per car, Pacejka sign-crossing pneumatic trail `Mz`, gas-law hot inflation pressure (`bar`), slip-work tread wear (`%`), split-grip tarmac/dirt braking verification, and 5-column `WheelTable` + `F3` telemetry. |
+| **v0.15 (current)** | Suspension and chassis | Dynamic weight-transfer geometry (roll centers, anti-dive/anti-squat pitch), rough-road bump absorption and rebound control on Lebanese mountain tarmac, body roll coupling, and high-speed chassis stability. |
+| **v0.16 (next)** | Engine and drivetrain | Transmission ratio and shift-cut dynamics, clutch engagement and flywheel inertia, front/center/rear differential lock and coast refinement, turbocharger boost transient/lag fidelity, and closed-throttle engine braking. |
 
 #### v0.13.2 vs v0.14 headless 120 Hz comparison (`tools/validate_driving.py --headless`)
 
@@ -247,6 +247,39 @@ New `tests/verify_tires.gd` checks (120 Hz):
 - **Camber/toe symmetry & aligning moment:** level `FL`/`FR` net lateral force `0.000 N`; outer lean increased left-turn force `-3485 → -3638 N`; `Mz = -52.7 Nm` opposing slip.
 - **Split-grip 90–0 braking (`FL`/`RL` tarmac, `FR`/`RR` dirt):** `FL 5438 N` vs `FR 2500 N`, max yaw `10.9°`, clean stop at `0.90 km/h` keeping `["tarmac", "dirt", "tarmac", "dirt"]` throughout.
 - **RWD 20 s donuts (TC off):** `FL 23.9°C / 1.97 b / 100.0%` vs `RL 138.0°C / 2.23 b / 93.5%` (grip `0.801`); reset clears temperature, wear, and pressure across all four wheels.
+
+### v0.15 — Suspension and chassis
+
+The 120 Hz model now splits road movement between tire deflection and suspension travel. Each wheel solves the spring, damper bypass, progressive stop and pressure-dependent tire stiffness together. A rebounding wheel carries no load until it reaches the road. The anti-roll bars use the previous pair of spring positions. The front and rear roll centers transfer part of the previous tick's lateral force through the links. Anti-dive and anti-squat use longitudinal contact force and current ride height. All external forces still act at the road. No corrective steering, yaw torque or change to the grip curves was added.
+
+These are estimated effective link heights and damper rates. The model uses a massless vertical hub and one ray per tire. It does not resolve unsprung wheel hop, individual link motion or contact across the width of a tire. F3 reports tire flex separately from the spring travel, shows road-relative camber and clears the last surface on lift.
+
+#### Same-input suspension checks
+
+Run `tests/verify_suspension.gd` at 120 Hz or use `tools/validate_driving.py`. Both runs use the new tire and damper model. Only the link geometry changes. The test launches each car, turns left at 100 km/h, releases steering and brakes. It checks that the body settles and that the total load moved to the outside stays within 6% of the run with the links disabled.
+
+| Car | Roll off → on | Outside transfer (N) | Dive | Squat |
+| --- | ---: | ---: | ---: | ---: |
+| Evo AWD | 2.05° → 1.79° | 2662 → 2648 | 2.12° → 1.80° | 1.75° → 1.56° |
+| Hatch FWD | 1.92° → 1.69° | 2084 → 2075 | 2.10° → 1.83° | 0.99° → 0.94° |
+| Coupe RWD | 1.91° → 1.68° | 2351 → 2347 | 1.89° → 1.63° | 1.16° → 0.93° |
+
+#### Windows Godot 4.8 results
+
+| Measurement | v0.14 | v0.15 |
+| --- | ---: | ---: |
+| Evo bump lane at 29.2 km/h, peak vertical acceleration | 0.471 g | 0.455 g |
+| Evo bump lane at 57.6 km/h, peak vertical acceleration | 0.580 g | 0.488 g |
+| Wheel samples under 100 N at those speeds | 106 / 267 | 68 / 98 |
+| Settling ticks after last bump, 120 Hz | 48 / 39 | 50 / 40 |
+| Zan SS1 peak vertical acceleration, AWD / FWD / RWD | 0.488 / 0.426 / 0.534 g | 0.451 / 0.372 / 0.462 g |
+| Evo 0–60 mph / 60–0 mph | 4.57 s / 33.48 m | 4.57 s / 33.46 m |
+| Best three seconds of lateral acceleration | 0.956 g | 0.957 g |
+| Evo quarter mile, TC off | 13.239 s at 103.09 mph | 13.240 s at 103.09 mph |
+| Adaptive slalom / double lane change, both directions | 89.68 / 78.92 km/h | 89.66 / 78.91 km/h |
+| Turn 1 max line error at 95 / 110 km/h | 2.01 / 11.89 m | 2.00 / 11.76 m |
+
+Unloaded samples count each wheel on each physics tick. The softer impacts cost one or two ticks of settling time. The driving scores include the scripted driver's behavior. They cannot certify real-car fidelity.
 
 ## Development practice
 

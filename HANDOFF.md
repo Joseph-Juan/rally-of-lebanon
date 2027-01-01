@@ -5,11 +5,26 @@
 ## Current Status
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
-- **Last Updated** 2027-01-01 by Codex
-- **Playable release on main** `v0.17`, build 21, `ac82cf1` merged as `dd5edf0`
-- **Active WIP** None. Retained `wip/v0.17-braking`.
+- **Last Updated** 2027-01-01 by Antigravity
+- **Playable release on main** `v0.18`, build 22, `5031259` merged as `419e28e`
+- **Active WIP** None. Retained `wip/v0.18-physics-polish`.
 
-## Current priority — v0.17 player feedback
+## Current priority — v0.18 player feedback
+
+- Released through **Start / Esc → Install Cloud Update** (`version.json` build `22`). See [ROADMAP.md](ROADMAP.md#v018--stop-rock-dynamics-3-ray-circular-wheel-contact-left-foot-braking-and-gentler-ps3-vibration) for full details and measurements.
+- **What changed:**
+  - **2D Stop-Rock (`RallyTire.apply_stop_anchor`, `CarSpec`):** Replaced the pure viscous low-speed slip/hill-hold dashpot with a force-continuous, friction-ellipse-clamped 2D contact-patch sidewall/bushing spring-damper (`stop_stiffness_lon/lat`, `stop_damping_lon/lat`) scaled by hot tire pressure, with spawn-drop isolation (`_settling > 0.0`) and near-`v0.17` dampers (`5200/5850` Evo, `4100/5000` Hatch, `5050/5550` Coupe). Produces subtle rock-and-settle both on hard straight stops and broadside sideways slides to `0 km/h` (braked or unbraked).
+  - **3-Ray Circular Tread-Arc Contact (`RallyVehicle` Pass 1):** Queries center (`0°`), leading (`+16°`), and trailing (`-16°`) rays in each steered wheel's rolling plane while moving (`speed_mps > 0.25`), subtracting `free_r * (1 - cos α)` from the outer rays so flat roads keep `0.00 mm` parity while curbs and sharp ridges climb smoothly ahead of bottom-dead-center.
+  - **Left-Foot Braking (`RallyVehicle._lfb_overlap`):** Retains up to `35%` AWD center coupling and `+0.045` TC slip allowance during moderate `L2 + R2` overlap at speed (`> 3.5 m/s`, `throttle > 0.15`, `brake 0.05..0.75`) without altering zero-throttle pure braking.
+  - **Gentler Sony PS3 DualShock 3 Vibration & 4-Level Menu Preset (`GamepadController`, `MenuOverlay`, `GameManager`):** Tightened `RallyTire.scrub_intensity()` onset (`80%` force demand and `0.95 m/s` slip power/load), softened vibration curves, added 14 Hz (`72 ms`) PWM duty-cycle gating for the DS3's binary ON/OFF small motor, and added a saved `Controller Vibration  •  OFF / LOW / MEDIUM / HIGH  ›` menu selector (default `MEDIUM = 0.65×`). `toggle_vibration()` stays backward-compatible.
+- **Verification (Linux Godot 4.8.stable headless, 120 Hz):**
+  - Editor import, `verify_simulation.gd` (`build=22 ver=v0.18`, `=== ALL SIMULATION CHECKS PASSED ===`; known intermittent 2-object exit warning), `tools/validate_driving.py --headless` (`.godot/driving-22-headless.json`), `verify_tires.gd`, `verify_handling.gd`, `verify_stage_drive.gd`, `verify_airfield.gd`, `verify_camera.gd` (55 FPS), `verify_racing_line.gd`, and `verify_trials.gd` all exited `0` with zero `ERROR:` lines.
+  - Key measurements: Evo `0–60 mph 4.55 s`, `60–0 mph 33.63 m`, `skidpad 0.961 g`, `1/4 mi 13.169 s @ 105.99 mph`, `slalom 89.51 km/h`, `lane change 79.07 km/h`, Turn 1 delayed cue `2.54 m`. Bump lane `29.2 / 57.9 km/h`: peak `0.452 / 0.471 g`, unloaded `64 / 70` wheel ticks (down from `68 / 98` in `v0.15`). Brake stop-rock: `dive 1.94° → nose-up overshoot 0.44° → settled 0.015° (0.00 km/h)`. Sideways braked / unbraked stop-rock: `roll 2.90° → opposite overshoot 0.80° / 0.78° → settled 0.007° / 0.006° (0.01 km/h)`. 3-ray curb climb: `0.063 m` early (`+32.7 mm` closure). LFB: `0.89 bar / 68.3 Nm` vs brake-only `0.00 bar / 0.0 Nm`. Tarmac `100–0 m`: `35.99 / 36.16 / 35.30 m` (AWD/FWD/RWD).
+  - Note: Rendered Windows FPS / live DS3 hardware feel remains to be checked by the player.
+- **Player checks to ask for:** (1) Hard straight brake to `0 km/h` — feel the subtle nose-up bounce-and-settle; (2) Handbrake / sideways slide to a stop — feel the subtle opposite roll rock-and-settle; (3) Curbs, bumps, and Zane road ridges; (4) Left-foot braking into a corner (light `L2` + moderate `R2`); (5) Sony PS3 vibration across `LOW / MEDIUM / HIGH / OFF` (no constant buzzing on mild turns).
+- **Agreed next milestone order:** `v0.19` Audio Overhaul (replace white-noise "rustling" tire sound with resonant stick-slip scrub/squeal + richer engine/turbo/exhaust) → `v0.20` Optimization & Smoothness Pass (**before** graphics) → `v0.21+` Lebanese Walls, Props & Textures → Final Phase: New Realistic Lebanese Map.
+
+## Previous release — v0.17
 
 - Released through Start / Esc → Install Cloud Update. See ROADMAP.md for before/after measurements. Helium reviewed braking edge cases. Codex implemented progressive rear proportioning, per-wheel ABS pressure release/hold/reapply, torque and ABS telemetry, tire sound and controller cues. Tire grip curves, steering, trigger mapping and wear preference are unchanged.
 - Windows Godot 4.8 import and simulation passed with build 21. Braking on tarmac and dirt, mirrored trail braking, split grip, handbrake, tires, handling, all three stage and airfield drives, camera, trials, line, Evo, maneuvers, Turn 1, bumps, suspension, powertrain and recovery passed. Evo 60–0 mph 33.61 m. Verified rendered ABS HUD. The validator's final benchmark was cancelled by pause input. Reran the rendered benchmark separately with input isolated in a temporary test script. Balanced 720p averaged 54.7 FPS Zan and 79.6 Cedar, zero hitches. See local .godot/bench17.log. No combined build 21 JSON.

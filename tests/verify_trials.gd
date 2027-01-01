@@ -52,6 +52,12 @@ func _differentials() -> void:
 				_check(drive == 0 and coast == 0, "undriven axle transfer")
 				continue
 			_check(drive > coast and coast >= spec.diff_preload_nm[axle], "ramp direction")
+			if spec.diff_coast[axle] == 0.0:
+				_check(coast == spec.diff_preload_nm[axle], "one-way diff must retain preload only")
+			else:
+				var small_drive := spec.axle_lock_nm(axle, 600, 0.2, false, 1.0/120)
+				var small_coast := spec.axle_lock_nm(axle, -600, 0.2, false, 1.0/120)
+				_check(small_coast > 0.0 and small_coast < small_drive, "coast response below saturation")
 			_check(drive == spec.axle_lock_nm(axle, -600, 20, true, 1.0/120), "reverse torque")
 			_check(drive == -spec.axle_lock_nm(axle, 600, -20, false, 1.0/120), "asymmetry")
 			for diff in [-12.0, -0.01, 0.0, 0.01, 12.0]:

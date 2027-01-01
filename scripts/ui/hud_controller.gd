@@ -194,7 +194,7 @@ func _build_ui() -> void:
 	_lbl_telemetry.visible = false
 	_lbl_telemetry.anchor_left = 1.0; _lbl_telemetry.anchor_right = 1.0
 	_lbl_telemetry.offset_left = -355; _lbl_telemetry.offset_right = -18
-	_lbl_telemetry.offset_top = 18; _lbl_telemetry.offset_bottom = 308
+	_lbl_telemetry.offset_top = 18; _lbl_telemetry.offset_bottom = 350
 	_lbl_telemetry.add_theme_stylebox_override("normal", _make_panel_style(Color("101a25dc"), Color("38cbbd")))
 	_lbl_telemetry.add_theme_font_size_override("font_size", 13)
 	_lbl_telemetry.add_theme_color_override("font_color", Color(0.75, 0.96, 0.82))
@@ -399,6 +399,8 @@ func _process(_delta: float) -> void:
 				wheel_names[wi], s_code, rad_to_deg(wt.slip_angle), cam, wt.pressure_bar, roundi(wt.tread_health_pct())
 			]
 		var flex := vehicle.tire_deflection_m * 1000.0
+		var motor := vehicle.motor
+		var shift := "SHIFT" if motor.cut_left > 0.0 else ("LAUNCH" if vehicle.launch_held else "")
 		_lbl_telemetry.text = (
 			"TELEMETRY (F3)\n"
 			+ "FPS: %d  |  GFX: %s\n" % [Engine.get_frames_per_second(), GameManager.QUALITY_NAMES[gm.quality_level]]
@@ -406,6 +408,8 @@ func _process(_delta: float) -> void:
 			+ ("Cedar Field\n" if gm.mode == GameManager.Mode.AIRFIELD else "Elev: %.1f m ASL\n" % asl2)
 			+ "Grounded: %d/4  Surf: %s  Mz: %+.0f Nm\n" % [vehicle.wheels_grounded, vehicle.primary_surface, mz_total]
 			+ "Slip: %.2f  LatG: %.2f  LonG: %.2f\n" % [vehicle.avg_slip_ratio, vehicle.lateral_g, vehicle.longitudinal_g]
+			+ "Engine %+.0f Nm   Turbo %d%%   %s\n" % [motor.engine_nm, roundi(motor.spool * 100), shift]
+			+ "Clutch %d%%   %+.0f Nm   Slip %+.0f rpm\n" % [roundi(motor.clutch * 100), motor.clutch_nm, motor.slip_rpm]
 			+ "Diff transfer (Nm)  F %+.0f   C %+.0f   R %+.0f\n" % [vehicle.axle_transfer_nm.x, vehicle.centre_transfer_nm, vehicle.axle_transfer_nm.y]
 			+ wheel_lines
 			+ "Tire flex (mm)  F %.1f / %.1f   R %.1f / %.1f\n" % [flex.x, flex.y, flex.z, flex.w]

@@ -60,6 +60,7 @@ def main():
     for name, banner in [("measure_turn_one", "TURN ONE MEASUREMENTS COMPLETE"),
                          ("verify_bumps", "BUMP CHECKS PASSED"),
                          ("verify_suspension", "SUSPENSION CHECKS PASSED"),
+                         ("verify_powertrain", "POWERTRAIN CHECKS PASSED"),
                          ("verify_recovery", "HIGH SPEED RECOVERY CHECKS PASSED")]:
         log = run(args.godot, name, banner)
         report[name] = [s for s in log.splitlines() if re.match(r"^(?:\[?(?:AWD|FWD|RWD)\b|flat |bumps )", s)]

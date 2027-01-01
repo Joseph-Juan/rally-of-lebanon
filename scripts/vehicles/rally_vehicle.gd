@@ -26,6 +26,9 @@ var tire_wear_enabled := true:
 var torque_cut := 0.0
 var launch_held := false
 var scrub_speed := 0.0
+var axle_scrub := Vector2.ZERO # front, rear
+var paved_scrub := Vector2.ZERO
+var abs_pulse := 0.0
 var wheelspin_speed := 0.0
 var centre_transfer_nm := 0.0
 var axle_transfer_nm := Vector2.ZERO
@@ -194,6 +197,9 @@ func _reset_wheels() -> void:
 	_hill_hold = true
 	torque_cut = 0.0
 	launch_held = false
+	axle_scrub = Vector2.ZERO
+	paved_scrub = Vector2.ZERO
+	abs_pulse = 0.0
 	scrub_speed = 0.0
 	wheelspin_speed = 0.0
 	centre_transfer_nm = 0.0
@@ -618,17 +624,18 @@ func _apply_suspension_and_tires(delta: float) -> void:
 	elif brake_in > 0.2 and speed_mps < 0.25:
 		_hill_hold = true
 	var holding := launch_held or frozen_for_countdown or (_hill_hold and speed_mps < 0.75)
+	var scrub_target := Vector2.ZERO
+	var paved_target := Vector2.ZERO
+	abs_pulse = move_toward(abs_pulse, 0.0, 18.0 * delta) if brake_in > 0.0 and not holding else 0.0
 	scrub_speed = 0.0
 	wheelspin_speed = 0.0
 	var com_offset := global_transform.basis * center_of_mass
 	for i in 4:
 		var tire := tires[i]
 		var rear_lock := handbrake_on and i >= 2
-		var brakes := spec.brake_force_front if i < 2 else spec.brake_force_rear
-		var brake := brakes * (0.0 if is_reversing else brake_in)
+		var brake := spec.brake_request_nm(i < 2, 0.0 if is_reversing else brake_in)
 		if rear_lock:
-			brake += spec.handbrake_force
-		brake *= spec.wheel_radius * 0.5
+			brake += spec.handbrake_force * spec.wheel_radius * 0.5
 		var hit := wheel_hits[i]
 		if not hit["grounded"]:
 			tire.step(spec, delta, Vector2(speed_mps, 0.0), 0.0, 0.0, 0.0, drive[i], brake, false, air_c, road_c, -1.0, "none", 0.0)
@@ -672,6 +679,13 @@ func _apply_suspension_and_tires(delta: float) -> void:
 		var scrub := Vector2(spin, local.y).length()
 		tire.scrub = scrub
 		if load_n > 120.0 and not holding:
+			var axle := i >> 1
+			var cue := tire.scrub_intensity()
+			scrub_target[axle] = maxf(scrub_target[axle], cue)
+			if surf == "tarmac":
+				paved_target[axle] = maxf(paved_target[axle], cue)
+			if tire.abs_dump:
+				abs_pulse = 1.0
 			scrub_speed = maxf(scrub_speed, scrub)
 			if drive[i] > 0.0:
 				wheelspin_speed = maxf(wheelspin_speed, spin)
@@ -689,6 +703,10 @@ func _apply_suspension_and_tires(delta: float) -> void:
 			tires[i].omega += correction / spec.wheel_inertia
 			tires[i].drive_nm += correction / delta
 	avg_slip_ratio = slip_accum * 0.25
+	# Smooth only the effects, never the force or the controller input.
+	var response := 1.0 - exp(-delta / 0.04)
+	axle_scrub = axle_scrub.lerp(scrub_target, response)
+	paved_scrub = paved_scrub.lerp(paved_target, response)
 
 
 func grip_status() -> String:

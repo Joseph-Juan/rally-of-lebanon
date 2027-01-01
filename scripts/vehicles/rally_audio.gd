@@ -33,6 +33,8 @@ var _svf_bp: float = 0.0
 var _noise_lp: float = 0.0
 var _tire_lp1: float = 0.0
 var _tire_lp2: float = 0.0
+var _bov_lp1 := 0.0
+var _bov_lp2 := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -65,8 +67,11 @@ func _process(delta: float) -> void:
 	var rpm := vehicle.engine_rpm
 	var throttle := vehicle.throttle_in
 	var boost_bar := vehicle.boost_bar
-	var scrub := smoothstep(1.6, 8.5, vehicle.scrub_speed)
-	var is_dirt := (vehicle.primary_surface != "tarmac")
+	var axles := vehicle.paved_scrub
+	var scrub := maxf(axles.x, axles.y)
+	# A brighter front scrub and lower rear growl distinguish the axles.
+	var tire_filter := lerpf(0.075, 0.21, axles.x / maxf(axles.x + axles.y, 0.001))
+	var is_dirt := vehicle.primary_surface == "dirt" or vehicle.primary_surface == "shoulder"
 	var spd_01 := clampf(vehicle.speed_kmh / 140.0, 0.0, 1.0)
 	var rpm_01 := clampf((rpm - 1000.0) / 6500.0, 0.0, 1.0)
 
@@ -129,17 +134,16 @@ func _process(delta: float) -> void:
 		if bov_active:
 			_bov_phase = fmod(_bov_phase + 16.0 * inv_sr, 1.0)
 			var flutter := pow(0.5 + 0.5 * sin(_bov_phase * TAU), 2.0)
-			_tire_lp1 += (white - _tire_lp1) * 0.14
-			_tire_lp2 += (_tire_lp1 - _tire_lp2) * 0.14
-			sig += _tire_lp2 * flutter * bov_env_base * 0.095
+			_bov_lp1 += (white - _bov_lp1) * 0.14
+			_bov_lp2 += (_bov_lp1 - _bov_lp2) * 0.14
+			sig += _bov_lp2 * flutter * bov_env_base * 0.095
 
-		# Soft band-passed tire scrub noise (only during genuine hard slip, NO sine whine!)
-		if not is_dirt and scrub > 0.0:
-			_tire_lp1 += (white - _tire_lp1) * 0.11
-			_tire_lp2 += (_tire_lp1 - _tire_lp2) * 0.11
+		# Soft band-passed tire scrub noise from loaded tarmac contacts.
+		if scrub > 0.001:
+			_tire_lp1 += (white - _tire_lp1) * tire_filter
+			_tire_lp2 += (_tire_lp1 - _tire_lp2) * tire_filter
 			var bp_tire := _tire_lp1 - _tire_lp2
-			var sq := scrub * 0.7
-			sig += bp_tire * sq * 0.12
+			sig += bp_tire * scrub * 0.24
 
 		# Soft gravel/shoulder rumble (< 260 Hz)
 		if is_dirt and spd_01 > 0.05:

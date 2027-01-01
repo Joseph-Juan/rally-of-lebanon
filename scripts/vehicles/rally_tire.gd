@@ -13,6 +13,13 @@ var limits := Vector2.ZERO
 var slide_loss := 0.0
 var load_n := 0.0
 var drive_nm := 0.0
+var brake_nm := 0.0
+var abs_relief := 0.0
+var abs_dump := false
+var slip_power_w := 0.0
+var _pressure_nm := 0.0
+var _hold_s := 0.0
+var _modulating := false
 var scrub := 0.0
 var _lateral := 0.0
 var _longitudinal := 0.0
@@ -83,6 +90,26 @@ func exchange_heat(dt: float, slip_w: float, rolling_w: float, speed: float, air
 	current_pressure_bar()
 
 
+func _brake_pressure(request: float, locking: float, low: float, high: float, h: float) -> float:
+	# Pressure expressed as equivalent wheel torque. The pedal can always
+	# release pressure. A valve cannot restore it instantly after a dump.
+	_hold_s = maxf(0.0, _hold_s - h)
+	if locking > lerpf(low, high, 0.45):
+		abs_dump = true
+		if not _modulating:
+			_pressure_nm = request
+		_modulating = true
+		_hold_s = 0.012
+		var urgency := smoothstep(lerpf(low, high, 0.35), high, locking)
+		_pressure_nm = maxf(0.0, minf(_pressure_nm, request) - request * h * (3.0 + 20.0 * urgency))
+	elif _modulating and locking < lerpf(low, high, 0.20) and _hold_s <= 0.0:
+		_pressure_nm += request * 4.0 * h
+	if not _modulating or _pressure_nm >= request:
+		_pressure_nm = request
+		_modulating = false
+	return _pressure_nm
+
+
 func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 		rolling: float, torque: float, brake: float, abs_active: bool,
 		air_c: float = 22.0, road_c: float = 30.0, longitudinal_mu: float = -1.0,
@@ -90,6 +117,15 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 	load_n = load
 	scrub = 0.0
 	drive_nm = torque
+	brake_nm = brake
+	abs_relief = 0.0
+	abs_dump = false
+	slip_power_w = 0.0
+	var regulate := abs_active and brake > 0.0 and load > 0.0 and absf(velocity.x) > 2.0
+	if not regulate:
+		_modulating = false
+		_hold_s = 0.0
+		_pressure_nm = 0.0
 	surface = p_surface
 	camber_rad = p_camber_rad
 	aligning_mz_nm = 0.0
@@ -183,6 +219,7 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 	var rolling_nm: float = rolling * load * radius
 	var slip_w: float = 0.0
 	var mz_accum: float = 0.0
+	brake_nm = 0.0
 	for sub in steps:
 		slip_ratio = (omega * radius - velocity.x) / slip_speed
 		# Both force components draw from the same resultant slip curve.
@@ -208,11 +245,25 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 		# Service brake pressure relief near lock. The hydraulic handbrake
 		# bypasses it at the rear. Brakes can stop a wheel but never reverse it.
 		var pressure: float = brake
-		if abs_active and absf(velocity.x) > 2.0:
+		if regulate:
 			var locking: float = -slip_ratio * signf(velocity.x)
-			pressure *= 1.0 - smoothstep(abs_lo, abs_hi, locking)
+			pressure = _brake_pressure(brake, locking, abs_lo, abs_hi, h)
+		brake_nm += pressure / steps
 		omega += h * (torque - reaction) / spec.wheel_inertia
 		omega = move_toward(omega, 0.0, h * (pressure + rolling_nm) / spec.wheel_inertia)
 	force /= steps
+	abs_relief = clampf(1.0 - brake_nm / brake, 0.0, 1.0) if regulate else 0.0
 	aligning_mz_nm = mz_accum / steps
-	exchange_heat(dt, slip_w / steps, rolling_nm * absf(omega), velocity.x, air_c, road_c)
+	slip_power_w = slip_w / steps
+	exchange_heat(dt, slip_power_w, rolling_nm * absf(omega), velocity.x, air_c, road_c)
+
+
+func scrub_intensity() -> float:
+	# Work per unit load has units of speed. Require both force demand and
+	# real sliding so a lightly loaded, freely spinning tire stays quiet.
+	if load_n < 120.0 or limits.x <= 0.0 or limits.y <= 0.0:
+		return 0.0
+	var slide := slip_power_w / load_n
+	var demand := (force / limits).length()
+	var onset := smoothstep(0.68, 0.98, demand) * smoothstep(0.25, 3.0, slide)
+	return smoothstep(120.0, 1800.0, load_n) * maxf(0.68 * onset, smoothstep(1.5, 7.0, slide))

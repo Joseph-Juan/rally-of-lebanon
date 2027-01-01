@@ -194,7 +194,7 @@ func _build_ui() -> void:
 	_lbl_telemetry.visible = false
 	_lbl_telemetry.anchor_left = 1.0; _lbl_telemetry.anchor_right = 1.0
 	_lbl_telemetry.offset_left = -355; _lbl_telemetry.offset_right = -18
-	_lbl_telemetry.offset_top = 18; _lbl_telemetry.offset_bottom = 350
+	_lbl_telemetry.offset_top = 18; _lbl_telemetry.offset_bottom = 392
 	_lbl_telemetry.add_theme_stylebox_override("normal", _make_panel_style(Color("101a25dc"), Color("38cbbd")))
 	_lbl_telemetry.add_theme_font_size_override("font_size", 13)
 	_lbl_telemetry.add_theme_color_override("font_color", Color(0.75, 0.96, 0.82))
@@ -290,6 +290,10 @@ func _process(_delta: float) -> void:
 	_rpm_bar.size.x = 215.0 * rpm_frac
 	_rpm_bar.color = Color(0.95, 0.20, 0.18) if rpm_frac > 0.86 else (Color(0.96, 0.78, 0.18) if rpm_frac > 0.72 else Color(0.24, 0.88, 0.45))
 	_lbl_rpm.text = "RPM: %d  (%s)" % [int(vehicle.engine_rpm), "AUTO" if vehicle.auto_transmission else "MAN"]
+	for tire in vehicle.tires:
+		if tire.abs_relief > 0.005:
+			_lbl_rpm.text += "     •     ABS"
+			break
 
 	var boost_frac := clampf(vehicle.boost_bar / maxf(vehicle.spec.max_boost_bar, 0.01), 0.0, 1.0)
 	_boost_bar.size.x = 215.0 * boost_frac
@@ -400,6 +404,7 @@ func _process(_delta: float) -> void:
 				wheel_names[wi], s_code, rad_to_deg(wt.slip_angle), cam, wt.pressure_bar, tread
 			]
 		var flex := vehicle.tire_deflection_m * 1000.0
+		var w := vehicle.tires
 		var motor := vehicle.motor
 		var shift := "SHIFT" if motor.cut_left > 0.0 else ("LAUNCH" if vehicle.launch_held else "")
 		_lbl_telemetry.text = (
@@ -414,6 +419,8 @@ func _process(_delta: float) -> void:
 			+ "Diff transfer (Nm)  F %+.0f   C %+.0f   R %+.0f\n" % [vehicle.axle_transfer_nm.x, vehicle.centre_transfer_nm, vehicle.axle_transfer_nm.y]
 			+ wheel_lines
 			+ "Tire flex (mm)  F %.1f / %.1f   R %.1f / %.1f\n" % [flex.x, flex.y, flex.z, flex.w]
+			+ "Brake Nm   F %.0f / %.0f   R %.0f / %.0f\n" % [w[0].brake_nm, w[1].brake_nm, w[2].brake_nm, w[3].brake_nm]
+			+ "ABS cut %%   F %.0f / %.0f   R %.0f / %.0f\n" % [100*w[0].abs_relief, 100*w[1].abs_relief, 100*w[2].abs_relief, 100*w[3].abs_relief]
 			+ "Time: %s" % SkyAndLighting.PRESET_NAMES[gm.sky.preset_index]
 		)
 

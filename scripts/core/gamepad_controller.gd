@@ -754,16 +754,23 @@ func update_vibration(vehicle: RallyVehicle, paused: bool) -> void:
 		stop_vibration()
 		return
 
-	var weak: float = 0.0
-	var strong: float = 0.0
+	var cue := vibration_levels(vehicle)
+	if cue.x > 0.04 or cue.y > 0.04:
+		Input.start_joy_vibration(active_device, cue.x, cue.y, 0.12)
+		_is_vibrating = true
+	else:
+		stop_vibration()
 
-	if vehicle.speed_kmh > 10.0:
-		if vehicle.primary_surface == "tarmac":
-			if vehicle.avg_slip_ratio > 0.35:
-				weak = maxf(weak, clampf((vehicle.avg_slip_ratio - 0.35) * 0.65, 0.0, 0.60))
-		elif vehicle.primary_surface == "shoulder":
+
+static func vibration_levels(vehicle: RallyVehicle) -> Vector2:
+	# The small motor buzzes for front scrub, the large one rumbles for
+	# rear slip. Valve releases give a short extra pulse on both motors.
+	var weak := 0.48 * vehicle.axle_scrub.x + 0.28 * vehicle.abs_pulse
+	var strong := 0.47 * vehicle.axle_scrub.y + 0.15 * vehicle.abs_pulse
+	if vehicle.speed_kmh > 10.0 and vehicle.wheels_grounded > 0:
+		if vehicle.primary_surface == "shoulder":
 			weak = maxf(weak, 0.28)
-		else:
+		elif vehicle.primary_surface == "dirt":
 			weak = maxf(weak, 0.24)
 			strong = maxf(strong, 0.42)
 
@@ -773,11 +780,7 @@ func update_vibration(vehicle: RallyVehicle, paused: bool) -> void:
 	if vehicle.backfire_timer > 0.0:
 		strong = maxf(strong, 0.35)
 
-	if weak > 0.04 or strong > 0.04:
-		Input.start_joy_vibration(active_device, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), 0.12)
-		_is_vibrating = true
-	else:
-		stop_vibration()
+	return Vector2(weak, strong).clamp(Vector2.ZERO, Vector2.ONE)
 
 
 func stop_vibration() -> void:

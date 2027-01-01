@@ -316,7 +316,21 @@ Run `tests/verify_powertrain.gd` at 120 Hz or use `tools/validate_driving.py`. T
 
 The pause menu stores the player's tire wear choice across sessions and car changes. With wear off the four tires retain their tread history, exchange heat as full-depth tires and experience no grip penalty from wear. Temperature, pressure, surface and slip still affect grip. The automatic benchmark uses standard wear and restores the player's selection on completion or cancellation.
 
-### Proposed v0.17 — Braking and driver feedback
+### v0.17 — Braking and driver feedback
+
+At 120 Hz the foot brake now reduces, holds and reapplies pressure independently at each wheel, following the [Bosch ABS operating principle](https://www.bosch-mobility.com/en/solutions/braking-systems/antilock-braking-system/). The model uses simulated contact speed, surface-specific slip thresholds and estimated valve rates. It does not simulate a complete hydraulic circuit or wheel speed sensors. The rear handbrake still bypasses ABS. Above 45% pedal the rear pressure rises more slowly, especially on the front-heavy hatch. Tire grip curves and steering are unchanged.
+
+The straight stop starts braking at 110 km/h and interpolates the 100 km/h crossing. Pressure reduction is averaged over 90–50 km/h. Run `tests/verify_braking.gd` at 120 Hz with `-- --trace` for per-wheel samples in `.godot/braking.csv`.
+
+| Car | Tarmac 100–0 m before → after | Rear ABS reduction before → after | Dirt 100–0 m | Trail braking heading left / right |
+| --- | ---: | ---: | ---: | ---: |
+| Evo | 36.11 → 36.01 | 24.2% → 11.9% | 75.42 | 25.05° / 25.05° |
+| Hatch | 36.42 → 36.17 | 33.9% → 13.8% | 74.79 | 25.57° / 25.57° |
+| Coupe | 35.58 → 35.25 | 11.0% → 6.4% | 73.60 | 26.97° / 26.97° |
+
+Front and rear cues use measured slip power, load and combined force demand. Only the output signals are smoothed. Check the sound and vibration balance with the player before moving to the Zan graphics reference section.
+
+#### Original scope
 
 Make this the last focused driving pass before the first graphics milestone, subject to player feedback on v0.16. Keep the current handling as the reference. The Evo's 60–0 mph result is 1.41 m longer than the published road test. A different test setup or tire could account for some of the gap. The slalom comparison also needs equivalent timing gates and driver inputs before it can justify any grip change.
 

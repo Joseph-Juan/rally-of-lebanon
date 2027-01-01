@@ -136,7 +136,8 @@ func _ready() -> void:
 	_rng.randomize()
 	_muffler_buf.resize(MUFFLER_BUF_SIZE)
 	_muffler_buf.fill(0.0)
-	_load_prefs()
+	if persist_prefs:
+		_load_prefs()
 	_player = AudioStreamPlayer.new()
 	_gen = AudioStreamGenerator.new()
 	_gen.mix_rate = _sample_rate
@@ -189,19 +190,19 @@ func get_volume_label() -> String:
 	return str(VOL_LABELS[clampi(volume_level, 0, VOL_LABELS.size() - 1)])
 
 
-func _save_prefs() -> void:
+func _save_prefs(path := PREFS_PATH) -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio", "volume_level", volume_level)
-	cfg.save(PREFS_PATH)
+	cfg.set_value("audio", "last_nonzero", _last_nonzero_vol)
+	cfg.save(path)
 
 
-func _load_prefs() -> void:
+func _load_prefs(path := PREFS_PATH) -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(PREFS_PATH) == OK:
+	if cfg.load(path) == OK:
 		volume_level = clampi(int(cfg.get_value("audio", "volume_level", VolLevel.FULL)), VolLevel.MUTED, VolLevel.FULL)
 		muted = (volume_level == VolLevel.MUTED)
-		if not muted:
-			_last_nonzero_vol = volume_level
+		_last_nonzero_vol = clampi(int(cfg.get_value("audio", "last_nonzero", VolLevel.FULL)), VolLevel.LOW, VolLevel.FULL) if muted else volume_level
 
 
 func _ensure_tables(spec: CarSpec) -> CarAudioSpec:

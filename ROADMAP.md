@@ -180,6 +180,25 @@ Source reusable, licensed meshes before building assets. Match the wheels, wheel
 
 Use a short Zane section with a village junction, retaining walls and a wooded bend as the visual reference. Start with materials, tree silhouettes, lighting and mountain depth. Compare the same camera positions in motion at 720p on the Iris Xe. Target at least 30 FPS during a representative drive and check for stutters. Keep whichever changes improve the view without hurting steering response. Preserve Lebanese character where precise data is sparse. Expand to another stage only after this section and the full SS1 loop hold up. Later candidates include surface/weather variants, multi-stage events and cumulative times.
 
+### v0.13 frame pacing investigation
+
+Run `godot4 --path . --resolution 1280x720 --max-fps 120 --disable-vsync --audio-driver Dummy --script res://tests/trace_frames.gd` after editor import. Append `-- cedar` to start at Cedar Field. Use a real renderer. For the background Windows measurements the window was positioned at `--position -1600,0`. Keep the same window placement, frame cap and power state for comparisons. This diagnostic bypasses the player's score history and writes `.godot/frame_times.csv` after the drive. It uses the same benchmark driver, 120 Hz physics, four-second warm-up and 50 ms hitch threshold.
+
+Each row spans two process-frame signals. The four intervals are update until [frame_pre_draw](https://docs.godotengine.org/en/stable/classes/class_renderingserver.html#class-renderingserver-signal-frame-pre-draw), draw until frame_post_draw, gap until the first physics tick, and physics through the next frame signal. Without ticks the last interval is zero. Draw includes waits. The physics interval includes engine work. Viewport CPU and GPU readouts may lag and overlap. Distances are cumulative metres, time columns have explicit units. Leg 0 is Zan, 1 is Cedar.
+
+On the Iris Xe at High, the two release tests had 41 and 89 Cedar hitches at different locations. A new trace recorded 62 Zan hitches, all dominated by drawing, and zero Cedar hitches. Cedar alone averaged 66.8 FPS with a 42.0 FPS 1% low and no hitches. A separate 60 FPS capped run also had none at Cedar. These runs vary too much to attribute the improvement to the cap.
+
+Another ordinary two-route run without the competing test scene reproduced the issue. Zan had 69 hitches and Cedar had 64. Cedar averaged 52.1 FPS with a 6.9 FPS 1% low. All 64 slow frames spent the largest interval between the draw signals, averaging 77.5 ms there versus 4.7 ms in the physics interval. The worst frame near 284 m took 256.6 ms, including 245.6 ms drawing. This points to intermittent rendering stalls on both routes. It does not distinguish GPU execution from synchronization, OS scheduling or driver waits.
+
+A further Cedar-only run with the default sync setting and no explicit cap averaged 48.2 FPS, with 40 hitches, all draw-dominated. Loading Zan first is not required. These are background development runs with dummy audio, not measurements of the player's foreground session.
+
+| Cedar segment | Standalone, FPS / hitches | With temporary competing renderer, FPS / hitches |
+| --- | ---: | ---: |
+| 70–250 m | 65.9 / 0 | 21.6 / 48 while drawing |
+| 265–550 m | 68.1 / 0 | 67.8 / 0 after drawing stopped |
+
+The comparison used a second local Godot process rendering a stationary view of the airfield and sky at 720p, capped at 30 FPS. It enabled rendering for a bounded interval during the drive. The trace showed a mean 180 ms between draw signals versus 4.3 ms in the physics interval across the 48 hitches. All 48 were dominated by drawing. Competing rendering can reproduce the symptom. The original v0.13 summary logs cannot identify a culprit. Check visible, foreground play before changing defaults. Preserve tire physics and compare the same segment with and without competing graphics work.
+
 ## Development practice
 
 - Keep one release owner. Give small audits and independent test or UI tasks to lighter agents. Read the latest handoff, work on a branch, review the diff and finish with a pushed handoff. Keep the player on the one-click updater.

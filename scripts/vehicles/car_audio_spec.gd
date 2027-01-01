@@ -21,6 +21,7 @@ extends Resource
 @export var valve_shift_exhaust: float = -0.03
 
 # Dual continuous layers (Engine/Induction + Exhaust) & load mixing
+@export_file("*.bin") var recorded_bank: String = ""
 @export var engine_gain: float = 0.24
 @export var exhaust_gain: float = 0.42
 @export var on_load_gain: float = 1.00
@@ -126,7 +127,9 @@ static func _normalize_dc_peak(buf: PackedFloat32Array) -> PackedFloat32Array:
 
 static func create_turbo_i4_rally() -> CarAudioSpec:
 	# Evo VIII 2.0T Group N rally inline-4
-	return CarAudioSpec.new()
+	var a := CarAudioSpec.new()
+	a.recorded_bank = "res://assets/audio/evo_i4.bin"
+	return a
 
 
 static func create_na_i4_screamer() -> CarAudioSpec:

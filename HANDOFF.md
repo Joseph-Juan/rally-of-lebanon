@@ -6,10 +6,15 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated:** `2027-01-01` (by ChatGPT)
-- **Playable release on main:** `v0.13.1`, build 15, `5c4153c`
-- **Active WIP:** None. Retained `wip/v0.13.1-frame-pacing`.
+- **Playable release on main:** `v0.13.2`, build 16, `a87dfaf`
+- **Active WIP:** None. Retained `wip/v0.13.2-pad-fps`.
 
-## Current priority — player feedback on v0.13.1
+## Current priority — controller and FPS feedback on v0.13.2
+- The player now has the Sony PLAYSTATION(R)3 Controller. Microsoft input.inf returned no USB reports. With explicit player approval, verified the GitHub release digest and Nefarius signature, installed DsHidMini v3.28.0 USB only on the laptop, MSI exit 0. No Bluetooth driver. Windows XInput slot 0 reported Cross, D-pad, full steering, L2/R2 from 0 to 255 with 28/30 distinct values sampled. Godot saw both triggers at full travel and identified Auto (SDL / XInput). Square not individually confirmed. Do not install drivers through the updater.
+- The new build keeps GUO HUA's old map file, scopes other maps by GUID and selects known SDL pads without forcing setup. Manual mapping remains available. Show FPS defaults on at top right and can be hidden in Start / Esc. F3 already includes FPS. No physics changes. Editor, headless simulation and rendered HUD toggle/F3/airfield tests passed. The intermittent two-instance exit warning appeared in simulation.
+- Keep Godot rigid-body integration and collision queries. Continue refining the existing custom 120 Hz per-wheel vehicle model. No v0.14 changes yet.
+
+## Previous release — v0.13.1
 - [Performance patch and paired results](ROADMAP.md#v0131-frame-pacing-and-handling-parity). Default Balanced keeps full foliage with 2× MSAA and one 110 m shadow projection. High restores 4× MSAA and two splits. Start / Esc → 60 FPS limit is optional, off by default, session only. Auto Benchmark is now bottom left. Developer timing flags take priority. No change to VSync, 120 Hz simulation, vehicle physics, collisions or controller response code.
 - Body shadows combine opaque double-sided panels after wheel reparenting. Flat Cedar surfaces and far hills no longer cast. Zan minimap caches its points. Windows Iris Xe 720p offscreen, VSync off, dummy audio. At matched 60 FPS caps, old High → new Balanced hitches over 50 ms went from 16 → 0 on Zan and 0 → 0 on Cedar. Cedar median GPU 8.89 → 5.82 ms. Second Balanced release benchmark capped at 120 averaged 83.7/117.8 FPS with 0/0 hitches. Offscreen runs can still report window focus. Foreground play with the physical pad remains unverified. Check player feedback before moving to v0.14. External GPU contention can still cause stalls.
 - Godot 4.8 editor, standard and verbose simulations, manifest and ZIP check, camera, line, trials, handling and full airfield laps passed. Rendered both sites and tested all presets and the limiter. The intermittent two-instance exit warning in some runs did not recur in verbose simulation. `tools/validate_driving.py` passed. All 48,402 adaptive CSV rows, Evo, Turn 1, bump and recovery logs matched v0.13. The report now parses Turn 1 and bump rows.
@@ -103,6 +108,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2027-01-01 — ChatGPT** released v0.13.2 in `a87dfaf`. Isolated controller profiles, live FPS display and USB pad verification on the player's laptop.
 - **2027-01-01 — ChatGPT** released v0.13.1 build 15 in `5c4153c`, improved rendering and verified physics parity. No v0.14 work started.
 - **2027-01-01 — ChatGPT** investigated Cedar Field frame stalls with paired routes, Cedar alone, a 60 FPS cap and a temporary second renderer. Added developer-only trace and findings in `65dad12`. Main stays v0.13 build 14.
 - **2026-12-30 — ChatGPT** released v0.13 build 14 in `abb27a9`. Automatic benchmark and adaptive driving report.

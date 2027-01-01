@@ -5,14 +5,15 @@
 ## Current Status
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
-- **Last Updated:** `2026-12-30` (by ChatGPT)
+- **Last Updated:** `2027-01-01` (by ChatGPT)
 - **Playable release on main:** `v0.13`, build 14, `abb27a9`
 - **Active WIP:** None. Retained `wip/v0.13-benchmark`.
 
 ## Current priority — v0.13
 - Start / Esc → Auto Benchmark. This restarts the run, drives the Evo for 30 simulated seconds each on Zan and Cedar Field, then restores setup and mode. Start / Esc cancels. Exclude four warm-up seconds per route. Low FPS uses the slowest 1% of wall intervals. Hitches exceed 50 ms. See user://drive_benchmarks.jsonl for distances, render CPU/GPU times, physics monitor and Godot static allocation. Headless and fixed FPS checks do not save a score.
 - Run `python tools/validate_driving.py <Godot-console-path>` after import for each release. See `.godot/driving-14.json`. Windows editor, simulation, Evo, both mirrored drills, Turn 1, bumps, recovery, cancellation and rendering passed. At 720p High on Iris Xe, offscreen window, vsync off, dummy audio, final averages 65.7/50.7 FPS with lows 26.9/7.1 and 3/89 hitches. Earlier run varied substantially. Repeat before attributing stutters. No handling changes. Adaptive slalom cleared through 92 target, 90.48 average. Double lane change best 80.84. Neither is a physical ceiling.
-- Next investigate frame spikes and tire response before graphics. Keep 120 Hz physics. Helium supplied frame statistics cases via background CLI.
+- [Frame investigation](ROADMAP.md#v013-frame-pacing-investigation) in `65dad12`. Windows Godot 4.8 developer probe `tests/trace_frames.gd` writes `.godot/frame_times.csv`. Use a real renderer and append `-- cedar` for Cedar alone. One normal run had 64 Cedar hitches, averaging 77.5 ms drawing versus 4.7 ms in the physics interval. All 69 Zan hitches in that run were also draw-dominated. Cedar varied from zero hitches to 40 when started alone. A second rendering process reproduced the symptom and stopping its drawing coincided with recovery. The original 89-hitch trace lacks evidence to identify a particular application or driver. Offscreen results cannot establish foreground performance.
+- Before tuning, compare visible foreground frame pacing under comparable GPU load. Keep 120 Hz physics. No gameplay changes, build bump or start on v0.14. Editor import, standard and verbose simulation checks passed. Intermittent two-instance ObjectDB exit warning in the standard test and one probe did not recur in verbose simulation.
 
 ## Previous release — v0.12
 - Ask about the two drills, power-on versus lift-off behavior and Turn 1 with the actual controller. Start around 60 km/h in Slalom or Double Lane Change. Pass the first slalom cone on either side, then alternate. Clear the EXIT boards straight. Hold Select or press R to retry. Read the [v0.12 results](ROADMAP.md#v012--slalom-lane-changes-and-differential-response) before tuning.
@@ -96,6 +97,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2027-01-01 — ChatGPT** investigated Cedar Field frame stalls with paired routes, Cedar alone, a 60 FPS cap and a temporary second renderer. Added developer-only trace and findings in `65dad12`. Main stays v0.13 build 14.
 - **2026-12-30 — ChatGPT** released v0.13 build 14 in `abb27a9`. Automatic benchmark and adaptive driving report.
 - **2026-12-30 — ChatGPT** added a developer-only steering comparison in `a05d659`. All 24 paired runs completed, including expected contacts. Standard maneuvers, editor import and simulation passed on Windows. Helium checked the path calculation through the background CLI. No gameplay changes or build bump.
 - **2026-12-29 — ChatGPT** released v0.12 build 13 in `c2fd306`, merged as `3dc388a`. Added slalom, double lane change, load display, power/coast differential response and repeatable tests.

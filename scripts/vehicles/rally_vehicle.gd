@@ -149,6 +149,10 @@ func set_car(new_spec: CarSpec) -> void:
 		Vector3(-spec.track_half_rear,  spec.wheel_attach_y, spec.wheelbase_rear_z),
 		Vector3( spec.track_half_rear,  spec.wheel_attach_y, spec.wheelbase_rear_z),
 	]
+	if tires.size() == 4:
+		for i in 4:
+			tires[i].cold_pressure_bar = spec.cold_pressure_front_bar if i < 2 else spec.cold_pressure_rear_bar
+			tires[i].current_pressure_bar()
 
 
 func _reset_wheels() -> void:
@@ -157,9 +161,14 @@ func _reset_wheels() -> void:
 	peak_bump_g = 0.0
 	peak_travel_mm = 0.0
 	for i in 4:
-		tires.append(RallyTire.new())
-		tires[i].tread_c = air_c
-		tires[i].core_c = air_c
+		var tire := RallyTire.new()
+		tire.tread_c = air_c
+		tire.core_c = air_c
+		tire.cold_pressure_bar = spec.cold_pressure_front_bar if i < 2 else spec.cold_pressure_rear_bar
+		tire.wear = 0.0
+		tire.surface = "tarmac"
+		tire.current_pressure_bar()
+		tires.append(tire)
 		wheel_spin_angle[i] = 0.0
 	_hill_hold = true
 	torque_cut = 0.0
@@ -487,6 +496,23 @@ func _wheel_steer(i: int) -> float:
 	return atan(wheelbase / (wheelbase / tan(steer_angle_rad) + wheel_local_pos[i].x))
 
 
+func _wheel_toe(i: int) -> float:
+	var toe_deg: float = spec.toe_front_deg if i < 2 else spec.toe_rear_deg
+	var side: float = -1.0 if (i % 2 == 0) else 1.0
+	return side * deg_to_rad(toe_deg)
+
+
+func _wheel_dynamic_camber_deg(i: int, comp: float) -> float:
+	var base_deg: float = spec.camber_front_deg if i < 2 else spec.camber_rear_deg
+	return base_deg - spec.camber_gain_deg_per_m * comp
+
+
+func _wheel_camber_rad(i: int, right: Vector3, comp: float) -> float:
+	var side: float = -1.0 if (i % 2 == 0) else 1.0
+	var chassis_lean: float = asin(clampf(global_transform.basis.y.dot(right), -0.45, 0.45))
+	return chassis_lean + side * deg_to_rad(_wheel_dynamic_camber_deg(i, comp))
+
+
 func _apply_suspension_and_tires(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
 	var max_ray_len := spec.rest_length + spec.wheel_radius
@@ -592,7 +618,7 @@ func _apply_suspension_and_tires(delta: float) -> void:
 		brake *= spec.wheel_radius * 0.5
 		var hit := wheel_hits[i]
 		if not hit["grounded"]:
-			tire.step(spec, delta, Vector2(speed_mps, 0), 0, 0, 0, drive[i], brake, false, air_c, road_c)
+			tire.step(spec, delta, Vector2(speed_mps, 0.0), 0.0, 0.0, 0.0, drive[i], brake, false, air_c, road_c, -1.0, "none", 0.0)
 			wheel_spin_angle[i] -= tire.omega * delta
 			wheel_dust[i].emitting = false
 			continue
@@ -600,7 +626,7 @@ func _apply_suspension_and_tires(delta: float) -> void:
 		var normal: Vector3 = hit["normal"]
 		var contact: Vector3 = hit["point"]
 		var offset := contact - global_position
-		var forward := (-global_transform.basis.z).slide(normal).normalized().rotated(normal, _wheel_steer(i))
+		var forward := (-global_transform.basis.z).slide(normal).normalized().rotated(normal, _wheel_steer(i) + _wheel_toe(i))
 		var right := forward.cross(normal)
 		# RigidBody3D forces use origin-relative points, velocities rotate about COM.
 		var velocity := linear_velocity + angular_velocity.cross(offset - com_offset)
@@ -615,13 +641,16 @@ func _apply_suspension_and_tires(delta: float) -> void:
 			mu = spec.mu_dirt
 			rolling = spec.rolling_resist_dirt
 		var load_n := normal_loads[i]
-		var long_mu := spec.mu_tarmac_longitudinal if surf == "tarmac" else mu
-		tire.step(spec, delta, local, load_n, mu, rolling, drive[i], brake, not rear_lock, air_c, road_c, long_mu)
+		var long_mu := spec.mu_tarmac_longitudinal if surf == "tarmac" else -1.0
+		var camber := _wheel_camber_rad(i, right, wheel_compression[i])
+		tire.step(spec, delta, local, load_n, mu, rolling, drive[i], brake, not rear_lock, air_c, road_c, long_mu, surf, camber)
 		if holding:
 			var slope := Vector2(forward.y, right.y) * load_n / maxf(normal.y, 0.5)
 			tire.force = (slope - local * 6500.0).limit_length(minf(tire.limits.x, tire.limits.y))
 			tire.omega = 0.0
 		apply_force(normal * load_n + forward * tire.force.x + right * tire.force.y, offset)
+		if not holding and absf(tire.aligning_mz_nm) > 0.01:
+			apply_torque(normal * tire.aligning_mz_nm)
 		wheel_spin_angle[i] -= tire.omega * delta
 		var spin := tire.omega * spec.wheel_radius - local.x
 		var scrub := Vector2(spin, local.y).length()
@@ -676,7 +705,9 @@ func _update_visuals(_delta: float) -> void:
 			var wp := wheel_local_pos[i]
 			var drop := spec.rest_length - wheel_compression[i]
 			piv.position = Vector3(wp.x, wp.y - drop, wp.z)
-		piv.rotation.y = _wheel_steer(i)
+		var side: float = -1.0 if (i % 2 == 0) else 1.0
+		var vis_camber: float = -side * deg_to_rad(_wheel_dynamic_camber_deg(i, wheel_compression[i]))
+		piv.rotation = Vector3(0.0, _wheel_steer(i) + _wheel_toe(i), vis_camber)
 		spn.rotation.x = wheel_spin_angle[i]
 
 	var braking := (brake_in > 0.15 or handbrake_on)

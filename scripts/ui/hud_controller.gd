@@ -78,7 +78,7 @@ func _build_ui() -> void:
 
 	_test_panel = PanelContainer.new()
 	_test_panel.position = Vector2(18, 224)
-	_test_panel.custom_minimum_size.x = 204
+	_test_panel.custom_minimum_size.x = 276
 	_test_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("101a25dc"), Color("38cbbd")))
 	_hud_root.add_child(_test_panel)
 	_test_readout = Label.new()
@@ -89,7 +89,7 @@ func _build_ui() -> void:
 	test_box.add_child(_test_readout)
 	_wheel_table = WheelTable.new()
 	_wheel_table.car = vehicle
-	_wheel_table.custom_minimum_size = Vector2(214, 194)
+	_wheel_table.custom_minimum_size = Vector2(272, 214)
 	test_box.add_child(_wheel_table)
 	_test_panel.hide()
 
@@ -193,8 +193,8 @@ func _build_ui() -> void:
 	_lbl_telemetry = Label.new()
 	_lbl_telemetry.visible = false
 	_lbl_telemetry.anchor_left = 1.0; _lbl_telemetry.anchor_right = 1.0
-	_lbl_telemetry.offset_left = -290; _lbl_telemetry.offset_right = -18
-	_lbl_telemetry.offset_top = 18; _lbl_telemetry.offset_bottom = 220
+	_lbl_telemetry.offset_left = -355; _lbl_telemetry.offset_right = -18
+	_lbl_telemetry.offset_top = 18; _lbl_telemetry.offset_bottom = 330
 	_lbl_telemetry.add_theme_font_size_override("font_size", 13)
 	_lbl_telemetry.add_theme_color_override("font_color", Color(0.75, 0.96, 0.82))
 	_hud_root.add_child(_lbl_telemetry)
@@ -383,14 +383,26 @@ func _process(_delta: float) -> void:
 	# Telemetry (F3)
 	if _show_telemetry:
 		var asl2 := float(world.tile_meta.get("base_elev_m", 370.0)) + vehicle.global_position.y
+		var wheel_lines := ""
+		var mz_total: float = 0.0
+		var wheel_names: Array[String] = ["FL", "FR", "RL", "RR"]
+		for wi in 4:
+			var wt := vehicle.tires[wi]
+			var s_code := "T" if wt.surface == "tarmac" else ("S" if wt.surface == "shoulder" else ("D" if wt.surface == "dirt" else "-"))
+			var cam_deg: float = vehicle._wheel_dynamic_camber_deg(wi, vehicle.wheel_compression[wi])
+			mz_total += wt.aligning_mz_nm
+			wheel_lines += "%s [%s] %+5.1f°  cam %+4.1f°  %.2fb  %3d%%\n" % [
+				wheel_names[wi], s_code, rad_to_deg(wt.slip_angle), cam_deg, wt.pressure_bar, roundi(wt.tread_health_pct())
+			]
 		_lbl_telemetry.text = (
 			"TELEMETRY (F3)\n"
 			+ "FPS: %d  |  GFX: %s\n" % [Engine.get_frames_per_second(), GameManager.QUALITY_NAMES[gm.quality_level]]
 			+ "Pos: (%.1f, %.1f, %.1f)\n" % [vehicle.global_position.x, vehicle.global_position.y, vehicle.global_position.z]
 			+ ("Cedar Field\n" if gm.mode == GameManager.Mode.AIRFIELD else "Elev: %.1f m ASL\n" % asl2)
-			+ "Grounded: %d/4  Surf: %s\n" % [vehicle.wheels_grounded, vehicle.primary_surface]
+			+ "Grounded: %d/4  Surf: %s  Mz: %+.0f Nm\n" % [vehicle.wheels_grounded, vehicle.primary_surface, mz_total]
 			+ "Slip: %.2f  LatG: %.2f  LonG: %.2f\n" % [vehicle.avg_slip_ratio, vehicle.lateral_g, vehicle.longitudinal_g]
 			+ "Diff transfer (Nm)  F %+.0f   C %+.0f   R %+.0f\n" % [vehicle.axle_transfer_nm.x, vehicle.centre_transfer_nm, vehicle.axle_transfer_nm.y]
+			+ wheel_lines
 			+ "Time: %s" % SkyAndLighting.PRESET_NAMES[gm.sky.preset_index]
 		)
 
@@ -430,31 +442,44 @@ class WheelTable extends Control:
 	func _draw() -> void:
 		if car == null or car.tires.size() != 4:
 			return
-		draw_line(Vector2(0, 3), Vector2(214, 3), Color("395162"))
+		draw_line(Vector2(0, 3), Vector2(272, 3), Color("395162"))
 		_cell(0, 22, "AIR  %d°C     ROAD  %d°C" % [car.air_c, car.road_c], LABEL)
-		_cell(32, 44, "RPM", LABEL)
-		_cell(91, 44, "TIRE", LABEL)
-		_cell(146, 44, "SPRING", LABEL)
+		_cell(28, 44, "RPM", LABEL)
+		_cell(74, 44, "TEMP", LABEL)
+		_cell(120, 44, "BAR", LABEL)
+		_cell(168, 44, "TREAD", LABEL)
+		_cell(220, 44, "SPRING", LABEL)
 		for i in 4:
 			var wheel := car.tires[i]
 			var y := 64 + 22 * i
-			var temp := wheel.tread_c
-			var tint := Color("84caff") if temp < 32 else (Color("ff8261") if temp > 90 else Color("71eabb"))
-			_cell(0, y, ["FL", "FR", "RL", "RR"][i], LABEL)
-			_cell(32, y, str(roundi(wheel.omega * 60 / TAU)))
-			_cell(91, y, "%d°C" % roundi(temp), tint)
-			_cell(146, y, "%d mm" % roundi(car.wheel_compression[i] * 1000.0) if wheel.load_n > 0 else "AIR")
-			draw_rect(Rect2(146, y + 2, 62 * car.wheel_compression[i] / car.spec.max_compression, 2), Color("65dfc8"))
-		_cell(0, 155, "SIDE  %.2f g    UP  %+.2f g" % [absf(car.lateral_g), car.vertical_g], LABEL)
-		var left := car.tires[0].load_n + car.tires[2].load_n
-		var right := car.tires[1].load_n + car.tires[3].load_n
+			var temp: float = wheel.tread_c
+			var temp_tint := Color("84caff") if temp < 32.0 else (Color("ff8261") if temp > 90.0 else Color("71eabb"))
+			var surf_tint := Color("e5a958") if wheel.surface == "shoulder" else (Color("d4a46a") if wheel.surface == "dirt" else LABEL)
+			var opt_bar: float = wheel.cold_pressure_bar + 0.24
+			var p_tint := Color("84caff") if wheel.pressure_bar < opt_bar - 0.14 else (Color("ff9e5e") if wheel.pressure_bar > opt_bar + 0.22 else Color("71eabb"))
+			var tread_pct: int = roundi(wheel.tread_health_pct())
+			var wear_tint := Color("71eabb") if tread_pct >= 90 else (Color("ffd166") if tread_pct >= 70 else Color("ff6b6b"))
+			_cell(0, y, ["FL", "FR", "RL", "RR"][i], surf_tint)
+			_cell(28, y, str(roundi(wheel.omega * 60.0 / TAU)))
+			_cell(74, y, "%d°C" % roundi(temp), temp_tint)
+			_cell(120, y, "%.2fb" % wheel.pressure_bar, p_tint)
+			_cell(168, y, "%d%%" % tread_pct, wear_tint)
+			_cell(220, y, "%dmm" % roundi(car.wheel_compression[i] * 1000.0) if wheel.load_n > 0.0 else "AIR")
+			draw_rect(Rect2(220, y + 2, 50.0 * car.wheel_compression[i] / car.spec.max_compression, 2), Color("65dfc8"))
+		var front_load: float = car.tires[0].load_n + car.tires[1].load_n
+		var rear_load: float = car.tires[2].load_n + car.tires[3].load_n
+		var total_load: float = front_load + rear_load
+		var f_pct: int = roundi(100.0 * front_load / total_load) if total_load > 1.0 else 50
+		_cell(0, 158, "SIDE %.2fg  UP %+.2fg  F/R %d/%d%%" % [absf(car.lateral_g), car.vertical_g, f_pct, 100 - f_pct], LABEL)
+		var left: float = car.tires[0].load_n + car.tires[2].load_n
+		var right: float = car.tires[1].load_n + car.tires[3].load_n
 		if left + right > 1.0:
-			var share := left / (left + right)
-			var pct := roundi(100 * share)
-			_cell(0, 178, "L  %d%%     TIRE LOAD     %d%%  R" % [pct, 100-pct], VALUE)
-			draw_rect(Rect2(0, 184, 210, 6), Color("ffa45b"))
-			draw_rect(Rect2(0, 184, 210 * share, 6), Color("50daca"))
-			draw_line(Vector2(105, 182), Vector2(105, 192), Color.WHITE, 2)
+			var share: float = left / (left + right)
+			var pct: int = roundi(100.0 * share)
+			_cell(0, 182, "L  %d%%           TIRE LOAD           %d%%  R" % [pct, 100 - pct], VALUE)
+			draw_rect(Rect2(0, 188, 270, 6), Color("ffa45b"))
+			draw_rect(Rect2(0, 188, 270.0 * share, 6), Color("50daca"))
+			draw_line(Vector2(135, 186), Vector2(135, 196), Color.WHITE, 2)
 
 
 static func _make_panel_style(bg: Color, border: Color) -> StyleBoxFlat:

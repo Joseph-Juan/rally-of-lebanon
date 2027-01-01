@@ -216,6 +216,38 @@ Two 720p Iris Xe background traces used the same 60 FPS cap, VSync off and dummy
 
 This compares the old and new defaults. Background workloads vary. A single zero-hitch run does not establish that all stalls are gone. The 120 Hz Evo, Turn 1, bumps and recovery logs matched build 14, as did all 48,402 adaptive maneuver samples. The release report now includes Turn 1 and bump rows that the earlier parser omitted.
 
+### v0.14 — Four-tire contact physics, surface slip, alignment, pressure and wear
+
+#### Three-release vehicle physics plan (`v0.14` → `v0.15` → `v0.16`)
+
+| Milestone | Focus | Scope boundaries |
+| --- | --- | --- |
+| **v0.14 (current)** | Tires, grip, sliding, understeer/oversteer and recovery | Four independent contact patches (`FL`, `FR`, `RL`, `RR`), surface-specific Pacejka slip and slide-loss curves (`tarmac`, `shoulder`, `dirt`), per-surface ABS windows, smooth `tanh` load sensitivity, load/pressure-dependent lateral carcass relaxation, 3D dynamic camber & static toe per car, Pacejka sign-crossing pneumatic trail `Mz`, gas-law hot inflation pressure (`bar`), slip-work tread wear (`%`), split-grip tarmac/dirt braking verification, and 5-column `WheelTable` + `F3` telemetry. |
+| **v0.15 (next)** | Suspension and chassis | Dynamic weight-transfer geometry (roll centers, anti-dive/anti-squat pitch), rough-road bump absorption and rebound control on Lebanese mountain tarmac, body roll coupling, and high-speed chassis stability. |
+| **v0.16 (after v0.15)** | Engine and drivetrain | Transmission ratio and shift-cut dynamics, clutch engagement and flywheel inertia, front/center/rear differential lock and coast refinement, turbocharger boost transient/lag fidelity, and closed-throttle engine braking. |
+
+#### v0.13.2 vs v0.14 headless 120 Hz comparison (`tools/validate_driving.py --headless`)
+
+| Metric | Reference | v0.13.2 (build 16) | v0.14 (build 17) | Gap vs ref |
+| --- | ---: | ---: | ---: | ---: |
+| 0–60 mph TC on (s) | 4.60 | 4.570 | 4.570 | −0.65% |
+| 60–0 mph TC on (m) | 32.31 | 33.380 | 33.480 | +3.62% |
+| Best 3 s lateral TC on (g) | 0.960 | 0.962 | 0.956 | −0.42% |
+| Quarter mile TC off (s) | 13.100 | 13.238 | 13.239 | +1.06% |
+| Quarter mile TC off (mph) | 105.10 | 103.09 | 103.09 | −1.91% |
+| Slalom TC off, adaptive both ways (km/h, protocols differ) | 114.91 | 90.48 | 89.68 | −21.95% |
+| Double lane change, adaptive both ways (km/h) | — | 80.84 | 78.92 | — |
+| Turn 1 AWD 95 / 110 km/h max error (m) | — | 1.82 / 11.44 | 2.01 / 11.89 | — |
+| Turn 1 AWD delayed cue max error (m) | — | 2.74 | 2.63 | — |
+| AWD stick recovery hold 18 / 36 opposite slip (°) | — | 2.1–2.9 / 11.5 | 2.4–2.8 / 11.5 | — |
+
+New `tests/verify_tires.gd` checks (120 Hz):
+- **Surface slip peaks & slide loss:** `tarmac` peaks at `10°` (loss `0.063`), `shoulder` at `18°` (loss `0.014`), `dirt` at `24°` (loss `0.002`) — loose gravel builds progressively without a brittle tarmac drop-off.
+- **Hot pressure & tread wear (22 s loaded spin from 4°C):** `1.94 → 2.18 bar`, tread health `93.7%` (unspun idle tire stayed `100.0%`).
+- **Camber/toe symmetry & aligning moment:** level `FL`/`FR` net lateral force `0.000 N`; outer lean increased left-turn force `-3485 → -3638 N`; `Mz = -52.7 Nm` opposing slip.
+- **Split-grip 90–0 braking (`FL`/`RL` tarmac, `FR`/`RR` dirt):** `FL 5438 N` vs `FR 2500 N`, max yaw `10.9°`, clean stop at `0.90 km/h` keeping `["tarmac", "dirt", "tarmac", "dirt"]` throughout.
+- **RWD 20 s donuts (TC off):** `FL 23.9°C / 1.97 b / 100.0%` vs `RL 138.0°C / 2.23 b / 93.5%` (grip `0.801`); reset clears temperature, wear, and pressure across all four wheels.
+
 ## Development practice
 
 - Keep one release owner. Give small audits and independent test or UI tasks to lighter agents. Read the latest handoff, work on a branch, review the diff and finish with a pushed handoff. Keep the player on the one-click updater.

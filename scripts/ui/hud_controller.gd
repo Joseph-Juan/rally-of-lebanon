@@ -455,6 +455,22 @@ class MinimapCanvas extends Control:
 	var world: ZanWorldBuilder
 	var vehicle: RallyVehicle
 	var gm: GameManager
+	const MAP_SCALE := 0.088
+	var _roads: Array[PackedVector2Array] = []
+	var _stage := PackedVector2Array()
+
+	func _cache_roads() -> void:
+		# The tile is immutable for the lifetime of this HUD. Only its
+		# translation changes as the car moves.
+		for road in world.all_roads_xz:
+			if road.is_ss1 or road.pts.size() < 2:
+				continue
+			var points := PackedVector2Array()
+			for point: Vector2 in road.pts:
+				points.append(point * MAP_SCALE)
+			_roads.append(points)
+		for p in world.ss1_points:
+			_stage.append(Vector2(p.x, p.z) * MAP_SCALE)
 
 	func _draw_trial(tr: DrivingTrial, p: Vector3) -> void:
 		# Magnify lateral clearance while previewing the next 90 m.
@@ -490,7 +506,6 @@ class MinimapCanvas extends Control:
 			return
 		var sz := size
 		var center := sz * 0.5
-		var scale_m := 0.088  # shows ~1 km radius around center
 		# Draw faint background grid
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.08, 0.11, 0.14, 0.55))
 
@@ -515,27 +530,19 @@ class MinimapCanvas extends Control:
 			draw_circle(pt, 4, Color.WHITE)
 			draw_line(pt, pt + heading * 10, Color.WHITE, 2.5, true)
 			return
-		# All secondary/village OSM roads
-		for r in world.all_roads_xz:
-			var pts: Array = r["pts"]
-			var is_ss1: bool = r["is_ss1"]
-			if pts.size() < 2 or is_ss1:
-				continue
-			var mapped := PackedVector2Array()
-			for p in pts:
-				mapped.append(center + (p - car_pos) * scale_m)
-			draw_polyline(mapped, Color(0.55, 0.60, 0.66, 0.55), 1.4)
+		if _stage.is_empty():
+			_cache_roads()
+		draw_set_transform(center - car_pos * MAP_SCALE)
+		for road in _roads:
+			draw_polyline(road, Color(0.55, 0.60, 0.66, 0.55), 1.4)
 
 		# Highlight SS1 Zane Village Sprint in rally red-white
-		if world.ss1_points.size() >= 2:
-			var s_pts := PackedVector2Array()
-			for p3 in world.ss1_points:
-				s_pts.append(center + (Vector2(p3.x, p3.z) - car_pos) * scale_m)
-			draw_polyline(s_pts, Color(0.95, 0.25, 0.22, 0.95), 3.0)
+		if _stage.size() >= 2:
+			draw_polyline(_stage, Color(0.95, 0.25, 0.22, 0.95), 3.0)
 
 		# Zane village square golden pin (0, 0)
-		var sq := center + (Vector2.ZERO - car_pos) * scale_m
-		draw_circle(sq, 4.0, Color(1.0, 0.85, 0.22))
+		draw_circle(Vector2.ZERO, 4.0, Color(1.0, 0.85, 0.22))
+		draw_set_transform(Vector2.ZERO)
 
 		# Player Evo 8 heading chevron at center
 		var fwd := -vehicle.global_transform.basis.z

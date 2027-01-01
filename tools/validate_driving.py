@@ -61,7 +61,9 @@ def main():
                          ("verify_bumps", "BUMP CHECKS PASSED"),
                          ("verify_recovery", "HIGH SPEED RECOVERY CHECKS PASSED")]:
         log = run(args.godot, name, banner)
-        report[name] = [s for s in log.splitlines() if s.startswith(("[AWD]", "[FWD]", "[RWD]", "AWD ", "FWD ", "RWD "))]
+        report[name] = [s for s in log.splitlines() if re.match(r"^(?:\[?(?:AWD|FWD|RWD)\b|flat |bumps )", s)]
+        if not report[name]:
+            raise ValueError(f"No measurements for {name}")
     log = run(args.godot, "run_benchmark", "BENCHMARK CHECKS PASSED", not args.headless)
     if not args.headless:
         report["performance"] = [json.loads(s.split("] ", 1)[1]) for s in log.splitlines() if s.startswith("[Benchmark] ")]

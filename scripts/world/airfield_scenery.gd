@@ -48,6 +48,10 @@ static func _attach(parent: Node3D, surface: SurfaceTool, label: String) -> void
 	var instance := MeshInstance3D.new()
 	instance.name = label
 	instance.mesh = surface.commit()
+	# This single distant backdrop spans the entire field, so its bounds
+	# would otherwise overlap every near shadow cascade.
+	if label == "AirfieldHills":
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(instance)
 
 

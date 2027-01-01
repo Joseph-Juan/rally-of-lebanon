@@ -24,6 +24,7 @@ var last_pos: Vector3
 var cpu := 0.0
 var gpu := 0.0
 var gpu_count := 0
+var focused_frames := 0
 var physics := 0.0
 var memory := 0.0
 var failure := ""
@@ -120,6 +121,8 @@ func frame(gm: GameManager) -> bool:
 	if previous > 0 and now > previous:
 		var ms := (now-previous)/1000.0
 		frames.append(ms)
+		if gm.get_window().has_focus():
+			focused_frames += 1
 		if ms > worst:
 			worst = ms
 			worst_at = distance
@@ -141,6 +144,7 @@ func frame(gm: GameManager) -> bool:
 		failure = "Incomplete drive"
 		return true
 	result.merge({"route": NAMES[leg], "distance_m": distance, "worst_ms": worst,
+		"focused_fraction": float(focused_frames) / frames.size(),
 		"worst_at_m": worst_at, "hitches_m_ms": hitches, "render_cpu_ms": cpu/frames.size() if cpu > 0 else null,
 		"render_gpu_ms": gpu/gpu_count if gpu_count else null, "physics_ms": physics/frames.size(),
 		"static_mib": memory/1048576.0 if memory > 0 else null})
@@ -162,6 +166,7 @@ func frame(gm: GameManager) -> bool:
 	cpu = 0
 	gpu = 0
 	gpu_count = 0
+	focused_frames = 0
 	physics = 0
 	memory = 0
 	worst = 0
@@ -194,7 +199,7 @@ func finish(gm: GameManager) -> String:
 	if DisplayServer.get_name() == "headless" or "--fixed-fps" in OS.get_cmdline_args():
 		return "Simulation check only    •    No score saved"
 	var quality: String = GameManager.QUALITY_NAMES[gm.quality_level]
-	var record := {"date": Time.get_datetime_string_from_system(true), "revision": 1,
+	var record := {"date": Time.get_datetime_string_from_system(true), "revision": 2,
 		"release": JSON.parse_string(FileAccess.get_file_as_string("res://version.json")),
 		"quality": quality, "width": size.x, "height": size.y,
 		"adapter": RenderingServer.get_video_adapter_name(), "vsync": DisplayServer.window_get_vsync_mode(),
@@ -206,5 +211,5 @@ func finish(gm: GameManager) -> String:
 		file.close()
 	var lines := PackedStringArray()
 	for r: Dictionary in sections:
-		lines.append("%s   %.1f FPS   /   %.1f low   /   %d hitches" % [r.route, r.avg_fps, r.low_fps, r.hitches])
+		lines.append("%s   %.1f FPS   /   %.1f 1%% low   /   %d hitches" % [r.route, r.avg_fps, r.low_fps, r.hitches])
 	return "%s   •   %s    |    %s" % [quality if file else "Unsaved", lines[0], lines[1]]

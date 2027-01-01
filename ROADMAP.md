@@ -199,6 +199,23 @@ A further Cedar-only run with the default sync setting and no explicit cap avera
 
 The comparison used a second local Godot process rendering a stationary view of the airfield and sky at 720p, capped at 30 FPS. It enabled rendering for a bounded interval during the drive. The trace showed a mean 180 ms between draw signals versus 4.3 ms in the physics interval across the 48 hitches. All 48 were dominated by drawing. Competing rendering can reproduce the symptom. The original v0.13 summary logs cannot identify a culprit. Check visible, foreground play before changing defaults. Preserve tire physics and compare the same segment with and without competing graphics work.
 
+### v0.13.1 frame pacing and handling parity
+
+Balanced is the new startup preset. It retains all foliage with 2× MSAA and one sun shadow projection out to 110 m. High restores 4× MSAA and two shadow splits out to 180 m. Medium draws 75% foliage with 2× MSAA and 75 m shadows. Low draws 45% foliage with no MSAA or sun shadows. Start or Esc opens the graphics controls. The optional 60 FPS limiter applies for the session. It leaves VSync and the 120 Hz physics clock alone. Benchmark records include the cap and the fraction of measured frames with window focus.
+
+The Evo casts a single combined shadow for its opaque double-sided body panels. Wheel rigs, glass and cutouts remain separate. Flat runway paint, asphalt, grass and the far backdrop no longer cast shadows. The SS1 minimap reuses its projected road points. No changes to tire forces, vehicle integration, collisions or controls.
+
+Two 720p Iris Xe background traces used the same 60 FPS cap, VSync off and dummy audio. Run `tests/trace_frames.gd` with `--max-fps 60` in place of 120. Compare like-for-like caps, focus and workloads across repeats.
+
+| Route | Preset | FPS / 1% low | Frames over 50 ms | Median GPU time | Median draw calls |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Zan | v0.13 High | 56.3 / 11.8 | 16 | 10.26 ms | 543.5 |
+| Zan | v0.13.1 Balanced | 60.0 / 50.3 | 0 | 9.14 ms | 482 |
+| Cedar | v0.13 High | 60.0 / 48.6 | 0 | 8.89 ms | 371 |
+| Cedar | v0.13.1 Balanced | 60.0 / 56.3 | 0 | 5.82 ms | 207 |
+
+This compares the old and new defaults. Background workloads vary. A single zero-hitch run does not establish that all stalls are gone. The 120 Hz Evo, Turn 1, bumps and recovery logs matched build 14, as did all 48,402 adaptive maneuver samples. The release report now includes Turn 1 and bump rows that the earlier parser omitted.
+
 ## Development practice
 
 - Keep one release owner. Give small audits and independent test or UI tasks to lighter agents. Read the latest handoff, work on a branch, review the diff and finish with a pushed handoff. Keep the player on the one-click updater.

@@ -22,12 +22,14 @@ var stage_line: RacingLine
 var climate := 0
 const AIR := [22.0, 4.0, 36.0]
 const ROAD := [30.0, 6.0, 52.0]
-const QUALITY_NAMES := ["LOW", "MEDIUM", "HIGH"]
+enum Quality { LOW, MEDIUM, BALANCED, HIGH }
+const QUALITY_NAMES := ["LOW", "MEDIUM", "BALANCED", "HIGH"]
+const MSAA := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X]
 const BEST_TIME_PATH := "user://zan_ss1_physics2_car%d_best.json"
 var active_car_index: int = 0
 
 var mode: Mode = Mode.RALLY
-var quality_level: int = 2
+var quality_level: int = Quality.BALANCED
 var world: ZanWorldBuilder
 var sky: SkyAndLighting
 var vehicle: RallyVehicle
@@ -145,9 +147,7 @@ func _ready() -> void:
 	add_child(menu)
 	menu.bind(self)
 
-	# Default to High quality & start cleanly positioned at SS1 start
-	sky.apply_quality(quality_level)
-	world.apply_quality(quality_level)
+	_apply_quality()
 	start_rally_stage(false)
 	_maybe_auto_calibrate.call_deferred()
 
@@ -361,10 +361,15 @@ func cycle_time_of_day() -> String:
 	return n
 
 
-func cycle_quality() -> String:
-	quality_level = (quality_level + 1) % QUALITY_NAMES.size()
+func _apply_quality() -> void:
+	get_viewport().msaa_3d = MSAA[quality_level]
 	sky.apply_quality(quality_level)
 	world.apply_quality(quality_level)
+
+
+func cycle_quality() -> String:
+	quality_level = (quality_level + 1) % QUALITY_NAMES.size()
+	_apply_quality()
 	var label: String = QUALITY_NAMES[quality_level]
 	_show_toast("Graphics Quality: " + label)
 	return label

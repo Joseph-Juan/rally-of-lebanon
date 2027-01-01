@@ -68,6 +68,8 @@ var _lbl_pad_live: Label
 var _buttons: Array[Button] = []
 var _btn_car: Button
 var _btn_traction: Button
+var _btn_limit: Button
+var _btn_quality: Button
 var _btn_line: Button
 var _btn_air: Button
 var _btn_half: Button
@@ -160,7 +162,8 @@ func handle_pad_nav(up: bool, down: bool, accept: bool) -> void:
 		_buttons[next_i2].grab_focus()
 	elif accept:
 		if idx >= 0:
-			_buttons[idx].emit_signal("pressed")
+			if not _buttons[idx].disabled:
+				_buttons[idx].emit_signal("pressed")
 		elif _first_btn:
 			_first_btn.grab_focus()
 
@@ -510,6 +513,8 @@ func _build_ui() -> void:
 	)
 	for button in [_btn_slalom, _btn_lane]:
 		button.add_theme_color_override("font_color", Color(0.40, 0.90, 0.87))
+	benchmark_button = _add_btn(vb, "Auto Benchmark  •  60 s  •  Restarts run", gm.start_benchmark)
+	benchmark_button.add_theme_color_override("font_color", Color("66e6de"))
 	vb = VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(vb)
@@ -534,10 +539,17 @@ func _build_ui() -> void:
 		gm.cycle_time_of_day()
 		_refresh_info()
 	)
-	_add_btn(vb, "Cycle Graphics Quality (Low / Med / High)", func():
+	_btn_quality = _add_btn(vb, "Graphics quality", func():
 		gm.cycle_quality()
 		_refresh_info()
 	)
+	_btn_limit = _add_btn(vb, "Frame limit", func():
+		# Optional display limit only. Leave VSync and physics untouched.
+		Engine.max_fps = 0 if Engine.max_fps == 60 else 60
+		_refresh_info()
+	)
+	var args := OS.get_cmdline_args()
+	_btn_limit.disabled = "--fixed-fps" in args or "--max-fps" in args or Engine.max_fps not in [0, 60]
 	_add_btn(vb, "Toggle Gearbox (Auto / Manual)", func():
 		gm.vehicle.auto_transmission = not gm.vehicle.auto_transmission
 		_refresh_info()
@@ -554,8 +566,6 @@ func _build_ui() -> void:
 		gm.audio_sys.toggle_mute()
 		_refresh_info()
 	)
-	benchmark_button = _add_btn(vb, "Auto Benchmark  •  60 s  •  Restarts run", gm.start_benchmark)
-	benchmark_button.add_theme_color_override("font_color", Color("66e6de"))
 	benchmark_result = Label.new()
 	benchmark_result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	benchmark_result.add_theme_font_size_override("font_size", 14)
@@ -627,7 +637,7 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.13"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.13.1"
 	if _lbl_title:
 		var location := "CEDAR FIELD" if gm.mode == GameManager.Mode.AIRFIELD else "ZANE"
 		_lbl_title.text = "RALLY OF LEBANON — %s (%s)" % [location, ver]
@@ -635,6 +645,10 @@ func _refresh_info() -> void:
 	_btn_line.text = "Adaptive racing line  •  " + ("ON" if gm.line_enabled else "OFF")
 	_btn_air.text = "Next test  •  Air %d°C   /   Road %d°C  ›" % [GameManager.AIR[gm.climate], GameManager.ROAD[gm.climate]]
 	_btn_traction.text = "Traction Control  •  " + ("ON" if gm.vehicle.traction_control else "OFF")
+	_btn_quality.text = "Graphics quality  •  %s  ›" % GameManager.QUALITY_NAMES[gm.quality_level]
+	_btn_limit.text = "60 FPS limit  •  " + ("ON" if Engine.max_fps == 60 else "OFF")
+	if _btn_limit.disabled:
+		_btn_limit.text = "Frame limit  •  Managed by test"
 	_btn_car.text = "Test car: %s • %s  ›" % [car.short_name, car.drivetrain]
 	if _pending_car != gm.active_car_index:
 		_btn_car.text += "  (Choose a mode below)"

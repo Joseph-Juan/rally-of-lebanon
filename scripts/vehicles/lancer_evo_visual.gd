@@ -100,6 +100,9 @@ static func build(parent: Node3D) -> Dictionary:
 		wheel_spinners.append(spn)
 		wheel_rest_positions.append(hub)
 
+	# The articulated parts have now left the static body hierarchy.
+	_batch_body_shadow(glb)
+
 	# Working Headlight SpotLight3D beams (front = -Z)
 	var head_spots: Array[SpotLight3D] = []
 	for sx in [-0.56, 0.56]:
@@ -141,6 +144,44 @@ static func build(parent: Node3D) -> Dictionary:
 		"exhaust_flame": flame,
 		"is_glb_model": true,
 	}
+
+
+## One shadow-only draw for the rigid, opaque, double-sided body panels.
+## Keep the original faces and visible materials. Glass, cutouts and
+## moving wheels continue to use their own shadow passes.
+static func _batch_body_shadow(glb: Node3D) -> void:
+	var parts: Array[MeshInstance3D] = []
+	var faces := PackedVector3Array()
+	var to_body := glb.global_transform.affine_inverse()
+	for node in glb.find_children("*", "MeshInstance3D", true, false):
+		var part := node as MeshInstance3D
+		if not part.mesh or part.mesh.get_surface_count() != 1 or not part.is_visible_in_tree():
+			continue
+		var mat := part.get_active_material(0) as StandardMaterial3D
+		if not mat or mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or mat.cull_mode != BaseMaterial3D.CULL_DISABLED:
+			continue
+		var triangles := part.mesh.get_faces()
+		if triangles.is_empty():
+			continue
+		faces.append_array((to_body * part.global_transform) * triangles)
+		parts.append(part)
+	if parts.size() < 2:
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = faces
+	var batch := ArrayMesh.new()
+	batch.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var caster := MeshInstance3D.new()
+	caster.name = "BodyShadow"
+	caster.mesh = batch
+	caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	var shadow_mat := StandardMaterial3D.new()
+	shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	caster.material_override = shadow_mat
+	glb.add_child(caster)
+	for part in parts:
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 static func _reparent_into_hub(node: Node3D, new_parent: Node3D, _rn: Node3D) -> void:

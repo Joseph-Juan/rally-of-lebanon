@@ -51,14 +51,13 @@ func cycle_preset() -> String:
 
 
 func apply_quality(quality_level: int) -> void:
-	# 0 = Low, 1 = Medium, 2 = High
-	if quality_level == 0:
+	if quality_level == GameManager.Quality.LOW:
 		sun.shadow_enabled = false
 		env.fog_density = 0.00055
-	elif quality_level == 1:
+	elif quality_level == GameManager.Quality.MEDIUM or quality_level == GameManager.Quality.BALANCED:
 		sun.shadow_enabled = true
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-		sun.directional_shadow_max_distance = 110.0
+		sun.directional_shadow_max_distance = 75.0 if quality_level == GameManager.Quality.MEDIUM else 110.0
 		env.fog_density = 0.00065
 	else:
 		sun.shadow_enabled = true

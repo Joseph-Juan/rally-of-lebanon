@@ -91,7 +91,8 @@ func _ready() -> void:
 	mat.roughness = 0.92
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_paint.set_material(mat)
-	_mesh(_paint.commit(), "Paint")
+	# Flat runway surfaces receive shadows but never occlude the sun.
+	_mesh(_paint.commit(), "Paint").cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	AirfieldScenery.build(self)
 
 
@@ -128,7 +129,7 @@ func _ground(triangles: Array) -> void:
 	grass_mat.vertex_color_use_as_albedo = false
 	grass_mat.uv1_scale = Vector3(190, 190, 1)
 	grass.material = grass_mat
-	_mesh(grass, "Grass")
+	_mesh(grass, "Grass").cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_surface(grass, "dirt")
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -144,7 +145,7 @@ func _ground(triangles: Array) -> void:
 			st.set_uv(p / 6.0)
 			st.add_vertex(Vector3(p.x, 0, p.y))
 	var tarmac := st.commit()
-	_mesh(tarmac, "Runway")
+	_mesh(tarmac, "Runway").cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_surface(tarmac, "tarmac")
 
 

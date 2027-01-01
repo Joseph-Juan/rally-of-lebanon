@@ -84,7 +84,7 @@ func set_rally_props_visible(vis: bool) -> void:
 
 
 func apply_quality(quality_level: int) -> void:
-	# 0 = Low (45% foliage), 1 = Med (75% foliage), 2 = High (100% foliage)
+	# Balanced and High retain every tree.
 	var ratio := 0.45 if quality_level == 0 else (0.75 if quality_level == 1 else 1.0)
 	for i in range(multimeshes.size()):
 		multimeshes[i].multimesh.visible_instance_count = int(round(multimesh_base_counts[i] * ratio))

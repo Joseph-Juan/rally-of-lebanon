@@ -62,6 +62,13 @@ func _physics_process(_delta: float) -> bool:
 			print("[Vehicle] is_glb_model=%s wheel_pivots=%d" % [is_glb, piv_cnt])
 			if not is_glb or piv_cnt != 4:
 				_fail("Expected real Lancer Evo GLB with 4 wheel pivots!")
+			var shadow := v.find_child("BodyShadow", true, false) as MeshInstance3D
+			if not shadow or shadow.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY or shadow.mesh.get_surface_count() != 1:
+				_fail("Expected one opaque body shadow surface")
+			for pivot: Node3D in v.visual_refs.wheel_pivots:
+				for mesh: MeshInstance3D in pivot.find_children("*", "MeshInstance3D", true, false):
+					if mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+						_fail("A moving wheel was merged into the body shadow")
 			print("World loaded: SS1 len=%.1fm, pacenotes=%d, roads=%d" % [w.ss1_length_m, w.ss1_pacenotes.size(), w.all_roads_xz.size()])
 			if w.ss1_length_m < 1800.0:
 				_fail("SS1 length too short: %.1f" % w.ss1_length_m)
@@ -304,7 +311,7 @@ func _physics_process(_delta: float) -> bool:
 			_gm.gamepad.poll_frame(0.016, false, false)
 
 			# Check built-in CloudUpdater manifest & ZIP extraction
-			if _gm.updater == null or _gm.updater.local_build != 14 or _gm.updater.local_version != "v0.13":
+			if _gm.updater == null or _gm.updater.local_build != 15 or _gm.updater.local_version != "v0.13.1":
 				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
 					_gm.updater.local_build if _gm.updater else -1,
 					_gm.updater.local_version if _gm.updater else "null"
@@ -344,6 +351,7 @@ func _physics_process(_delta: float) -> bool:
 			if _gm.mode != GameManager.Mode.FREE_ROAM:
 				_fail("Failed to switch to Free Roam")
 			var tod := _gm.cycle_time_of_day()
+			_check_graphics()
 			var q := _gm.cycle_quality()
 			_gm.start_rally_stage(false)
 			if _gm.mode != GameManager.Mode.RALLY:
@@ -362,6 +370,35 @@ func _physics_process(_delta: float) -> bool:
 				quit(0)
 			return true
 	return false
+
+
+func _check_graphics() -> void:
+	var menu := _gm.menu
+	var car := _gm.vehicle
+	var velocity := car.linear_velocity
+	var pose := car.global_transform
+	var cap := Engine.max_fps
+	var sync := DisplayServer.window_get_vsync_mode()
+	if _gm.quality_level != GameManager.Quality.BALANCED:
+		_fail("Expected Balanced on startup")
+	menu.toggle_pause()
+	menu._btn_limit.grab_focus()
+	menu.handle_pad_nav(false, false, true)
+	var expected := cap if menu._btn_limit.disabled else (0 if cap == 60 else 60)
+	if Engine.max_fps != expected:
+		_fail("Frame limit button ignored or overrode an explicit limit")
+	for level in [GameManager.Quality.HIGH, GameManager.Quality.LOW, GameManager.Quality.MEDIUM, GameManager.Quality.BALANCED]:
+		menu._btn_quality.pressed.emit()
+		if _gm.quality_level != level or root.msaa_3d != GameManager.MSAA[level]:
+			_fail("Graphics preset did not apply")
+		if _gm.sky.sun.shadow_enabled != (level != GameManager.Quality.LOW):
+			_fail("Unexpected shadow state")
+	if Engine.max_fps != expected or Engine.physics_ticks_per_second != 120 or not physics_interpolation:
+		_fail("Display options disturbed timing")
+	menu.handle_pad_nav(false, false, true)
+	menu.toggle_pause()
+	if Engine.max_fps != cap or DisplayServer.window_get_vsync_mode() != sync or car.linear_velocity != velocity or car.global_transform != pose:
+		_fail("Display settings did not round trip independently of the vehicle")
 
 
 func _check_car_menu() -> void:

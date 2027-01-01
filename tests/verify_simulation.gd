@@ -311,7 +311,7 @@ func _physics_process(_delta: float) -> bool:
 			_gm.gamepad.poll_frame(0.016, false, false)
 
 			# Check built-in CloudUpdater manifest & ZIP extraction
-			if _gm.updater == null or _gm.updater.local_build != 15 or _gm.updater.local_version != "v0.13.1":
+			if _gm.updater == null or _gm.updater.local_build != 16 or _gm.updater.local_version != "v0.13.2":
 				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
 					_gm.updater.local_build if _gm.updater else -1,
 					_gm.updater.local_version if _gm.updater else "null"
@@ -374,6 +374,9 @@ func _physics_process(_delta: float) -> bool:
 
 func _check_graphics() -> void:
 	var menu := _gm.menu
+	var hud := _gm.hud
+	if not hud.fps_enabled or not hud._lbl_fps.text.ends_with(" FPS"):
+		_fail("FPS readout missing")
 	var car := _gm.vehicle
 	var velocity := car.linear_velocity
 	var pose := car.global_transform
@@ -382,6 +385,10 @@ func _check_graphics() -> void:
 	if _gm.quality_level != GameManager.Quality.BALANCED:
 		_fail("Expected Balanced on startup")
 	menu.toggle_pause()
+	menu._btn_fps.pressed.emit()
+	if hud.fps_enabled or Engine.max_fps != cap:
+		_fail("Show FPS must only hide the counter")
+	menu._btn_fps.pressed.emit()
 	menu._btn_limit.grab_focus()
 	menu.handle_pad_nav(false, false, true)
 	var expected := cap if menu._btn_limit.disabled else (0 if cap == 60 else 60)
@@ -542,6 +549,10 @@ func _check_your_layout(pad: GamepadController) -> void:
 
 func _check_mapper(pad: GamepadController) -> void:
 	var wizard := _gm.menu
+	var old_map := GamepadController.map_path(TriggerPressure.GUID)
+	var sony_map := GamepadController.map_path("0300afd34c0500006802000000000000")
+	if old_map != GamepadController.MAP_SAVE_PATH or old_map == sony_map or sony_map == GamepadController.map_path("xinput"):
+		_fail("Controller profiles must remain separate")
 	# Physical Windows button numbers confirmed on the GUO HUA PS3 pad.
 	var profile := FileAccess.get_file_as_string(GamepadController.GUO_HUA_MAPPING).strip_edges().split(",")
 	for entry in ["a:b14", "x:b15", "b:b13", "y:b12", "righttrigger:b9", "lefttrigger:b8"]:

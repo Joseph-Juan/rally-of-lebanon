@@ -69,6 +69,7 @@ var _buttons: Array[Button] = []
 var _btn_car: Button
 var _btn_traction: Button
 var _btn_limit: Button
+var _btn_fps: Button
 var _btn_quality: Button
 var _btn_line: Button
 var _btn_air: Button
@@ -550,6 +551,10 @@ func _build_ui() -> void:
 	)
 	var args := OS.get_cmdline_args()
 	_btn_limit.disabled = "--fixed-fps" in args or "--max-fps" in args or Engine.max_fps not in [0, 60]
+	_btn_fps = _add_btn(vb, "Show FPS", func():
+		gm.hud.fps_enabled = not gm.hud.fps_enabled
+		_refresh_info()
+	)
 	_add_btn(vb, "Toggle Gearbox (Auto / Manual)", func():
 		gm.vehicle.auto_transmission = not gm.vehicle.auto_transmission
 		_refresh_info()
@@ -637,7 +642,7 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.13.1"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.13.2"
 	if _lbl_title:
 		var location := "CEDAR FIELD" if gm.mode == GameManager.Mode.AIRFIELD else "ZANE"
 		_lbl_title.text = "RALLY OF LEBANON — %s (%s)" % [location, ver]
@@ -647,6 +652,7 @@ func _refresh_info() -> void:
 	_btn_traction.text = "Traction Control  •  " + ("ON" if gm.vehicle.traction_control else "OFF")
 	_btn_quality.text = "Graphics quality  •  %s  ›" % GameManager.QUALITY_NAMES[gm.quality_level]
 	_btn_limit.text = "60 FPS limit  •  " + ("ON" if Engine.max_fps == 60 else "OFF")
+	_btn_fps.text = "Show FPS  •  " + ("ON" if gm.hud.fps_enabled else "OFF")
 	if _btn_limit.disabled:
 		_btn_limit.text = "Frame limit  •  Managed by test"
 	_btn_car.text = "Test car: %s • %s  ›" % [car.short_name, car.drivetrain]

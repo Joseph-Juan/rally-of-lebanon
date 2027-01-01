@@ -153,7 +153,7 @@ func _ready() -> void:
 
 
 func _maybe_auto_calibrate() -> void:
-	if benchmark or _auto_calibration_shown or not gamepad.is_connected_pad() or gamepad.has_custom_map:
+	if benchmark or _auto_calibration_shown or not gamepad.is_connected_pad() or gamepad.has_custom_map or gamepad.is_known_device():
 		return
 	_auto_calibration_shown = true
 	if not menu.is_open():

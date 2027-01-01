@@ -137,12 +137,36 @@ func _ready() -> void:
 	Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	var connected: PackedInt32Array = Input.get_connected_joypads()
 	if not connected.is_empty():
-		active_device = connected[0]
-		device_name = Input.get_joy_name(active_device)
-		using_gamepad = true
-		_apply_auto_profile_for_device(active_device)
-	if load_custom_map(MAP_SAVE_PATH):
-		profile_name = "Custom Map"
+		_activate(connected[0])
+
+
+## The old untagged map was calibrated on the GUO HUA. Keep that file
+## intact when a different SDL profile (including XInput) takes over.
+static func map_path(guid: String) -> String:
+	if guid == TriggerPressure.GUID:
+		return MAP_SAVE_PATH
+	return "user://ps3_button_map_%s.json" % guid.validate_filename()
+
+
+func _activate(dev: int) -> void:
+	active_device = dev
+	using_gamepad = dev >= 0
+	has_custom_map = false
+	_initialized_full_axes.clear()
+	_reset_logical_state()
+	_select_was_down = false
+	_select_hold_sec = 0.0
+	_select_reset_fired = false
+	_menu_nav_cooldown = 0.0
+	last_detected_label = "None"
+	device_name = ""
+	if dev < 0:
+		_button_map = build_sdl_default_map()
+		profile_name = "Auto (SDL)"
+		return
+	device_name = Input.get_joy_name(dev)
+	_apply_auto_profile_for_device(dev)
+	load_custom_map()
 
 
 func _exit_tree() -> void:
@@ -158,14 +182,9 @@ func _reset_logical_state() -> void:
 
 func _on_joy_connection_changed(device: int, connected: bool) -> void:
 	pressure.stop()
-	if device == active_device or active_device < 0:
-		_initialized_full_axes.clear()
 	if connected:
 		if active_device < 0:
-			active_device = device
-			device_name = Input.get_joy_name(device)
-			if not has_custom_map:
-				_apply_auto_profile_for_device(device)
+			_activate(device)
 		using_gamepad = true
 		var emit_name: String = Input.get_joy_name(device)
 		controller_status_changed.emit(true, emit_name, profile_name)
@@ -173,15 +192,8 @@ func _on_joy_connection_changed(device: int, connected: bool) -> void:
 		if device == active_device:
 			stop_vibration()
 			var remaining: PackedInt32Array = Input.get_connected_joypads()
-			if not remaining.is_empty():
-				active_device = remaining[0]
-				device_name = Input.get_joy_name(active_device)
-				if not has_custom_map:
-					_apply_auto_profile_for_device(active_device)
-			else:
-				active_device = -1
-				device_name = ""
-				using_gamepad = false
+			remaining.erase(device)
+			_activate(-1 if remaining.is_empty() else remaining[0])
 		controller_status_changed.emit(false, device_name, profile_name)
 
 
@@ -350,10 +362,14 @@ func apply_custom_map(new_map: Dictionary, save_to_disk: bool = true) -> void:
 	has_custom_map = true
 	profile_name = "Custom Map"
 	if save_to_disk:
-		save_custom_map(MAP_SAVE_PATH)
+		save_custom_map()
 
 
-func save_custom_map(custom_path: String = MAP_SAVE_PATH) -> bool:
+func save_custom_map(custom_path: String = "") -> bool:
+	if custom_path.is_empty():
+		if active_device < 0:
+			return false
+		custom_path = map_path(Input.get_joy_guid(active_device))
 	var f: FileAccess = FileAccess.open(custom_path, FileAccess.WRITE)
 	if f == null:
 		return false
@@ -364,7 +380,11 @@ func save_custom_map(custom_path: String = MAP_SAVE_PATH) -> bool:
 	return true
 
 
-func load_custom_map(custom_path: String = MAP_SAVE_PATH) -> bool:
+func load_custom_map(custom_path: String = "") -> bool:
+	if custom_path.is_empty():
+		if active_device < 0:
+			return false
+		custom_path = map_path(Input.get_joy_guid(active_device))
 	if not FileAccess.file_exists(custom_path):
 		return false
 	var f: FileAccess = FileAccess.open(custom_path, FileAccess.READ)
@@ -397,9 +417,11 @@ func load_custom_map(custom_path: String = MAP_SAVE_PATH) -> bool:
 	return true
 
 
-func reset_to_auto_map(custom_path: String = MAP_SAVE_PATH) -> void:
+func reset_to_auto_map(custom_path: String = "") -> void:
 	has_custom_map = false
-	if FileAccess.file_exists(custom_path):
+	if custom_path.is_empty() and active_device >= 0:
+		custom_path = map_path(Input.get_joy_guid(active_device))
+	if not custom_path.is_empty() and FileAccess.file_exists(custom_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(custom_path))
 	if active_device >= 0:
 		_apply_auto_profile_for_device(active_device)
@@ -516,10 +538,7 @@ func poll_frame(delta: float, menu_open: bool, wizard_capturing: bool) -> void:
 	if not pads.is_empty():
 		dev = active_device if (active_device >= 0 and pads.has(active_device)) else pads[0]
 		if active_device != dev:
-			active_device = dev
-			device_name = Input.get_joy_name(dev)
-			if not has_custom_map:
-				_apply_auto_profile_for_device(dev)
+			_activate(dev)
 
 	pressure.update(dev)
 	var any_override_active: bool = false

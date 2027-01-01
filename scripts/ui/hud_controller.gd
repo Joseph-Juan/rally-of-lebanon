@@ -26,6 +26,10 @@ var _pacenote_panel: PanelContainer
 var _lbl_countdown: Label
 var _lbl_toast: Label
 var _lbl_telemetry: Label
+var _fps_panel: PanelContainer
+var _lbl_fps: Label
+var fps_enabled := true
+var _last_fps := -1
 var _lbl_hint: Label
 var _rpm_bar: ColorRect
 var _boost_bar: ColorRect
@@ -172,6 +176,20 @@ func _build_ui() -> void:
 	_lbl_hint.text = "WASD Drive  •  Space E-Brake  •  C Cam  •  B Look Back  •  H Lights  •  T Time  •  V Mute  •  M Mode  •  R Reset  •  Esc Menu"
 	hint_panel.add_child(_lbl_hint)
 
+	_fps_panel = PanelContainer.new()
+	_fps_panel.anchor_left = 1.0
+	_fps_panel.anchor_right = 1.0
+	_fps_panel.offset_left = -126
+	_fps_panel.offset_right = -18
+	_fps_panel.offset_top = 18
+	_fps_panel.add_theme_stylebox_override("panel", _make_panel_style(Color("101a25dc"), Color("38cbbd")))
+	_hud_root.add_child(_fps_panel)
+	_lbl_fps = Label.new()
+	_lbl_fps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lbl_fps.add_theme_font_size_override("font_size", 18)
+	_lbl_fps.add_theme_color_override("font_color", Color("85f3df"))
+	_fps_panel.add_child(_lbl_fps)
+
 	_lbl_telemetry = Label.new()
 	_lbl_telemetry.visible = false
 	_lbl_telemetry.anchor_left = 1.0; _lbl_telemetry.anchor_right = 1.0
@@ -255,6 +273,13 @@ func _process(_delta: float) -> void:
 	if gm == null or vehicle == null:
 		return
 	_top_box.visible = not gm.menu.is_open()
+	# F3 includes the same reading. Avoid duplicate counters or a paused value.
+	_fps_panel.visible = fps_enabled and not _show_telemetry and not gm.menu.is_open()
+	if _fps_panel.visible:
+		var fps := Engine.get_frames_per_second()
+		if fps != _last_fps:
+			_last_fps = fps
+			_lbl_fps.text = "%d FPS" % fps
 
 	_lbl_speed.text = "%03d" % int(round(vehicle.speed_kmh))
 	_lbl_gear.text = "R" if vehicle.current_gear < 0 else ("N" if vehicle.current_gear == 0 else str(vehicle.current_gear))

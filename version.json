@@ -1,5 +1,5 @@
 {
-  "build": 15,
-  "version": "v0.13.1",
-  "title": "Balanced graphics, lighter shadows and an optional 60 FPS limit"
+  "build": 16,
+  "version": "v0.13.2",
+  "title": "Automatic controller profiles and live FPS counter"
 }

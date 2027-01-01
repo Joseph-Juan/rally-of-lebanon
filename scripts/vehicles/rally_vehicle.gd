@@ -17,6 +17,12 @@ var frozen_for_countdown: bool = false
 
 var auto_transmission: bool = true
 var traction_control := true
+var tire_wear_enabled := true:
+	set(enabled):
+		tire_wear_enabled = enabled
+		# Keep each wheel's history so a mid-run toggle cannot renew tread.
+		for tire in tires:
+			tire.wear_enabled = enabled
 var torque_cut := 0.0
 var launch_held := false
 var scrub_speed := 0.0
@@ -179,6 +185,7 @@ func _reset_wheels() -> void:
 		tire.core_c = air_c
 		tire.cold_pressure_bar = spec.cold_pressure_front_bar if i < 2 else spec.cold_pressure_rear_bar
 		tire.wear = 0.0
+		tire.wear_enabled = tire_wear_enabled
 		tire.surface = "none"
 		wheel_surfaces[i] = "none"
 		tire.current_pressure_bar()

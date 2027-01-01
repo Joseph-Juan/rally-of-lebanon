@@ -22,6 +22,7 @@ var surface: String = "tarmac"
 var cold_pressure_bar: float = 2.00
 var pressure_bar: float = 2.00
 var wear: float = 0.0
+var wear_enabled := true
 var camber_rad: float = 0.0
 var aligning_mz_nm: float = 0.0
 
@@ -50,6 +51,8 @@ func tread_health_pct() -> float:
 
 
 func wear_grip_factor(for_surface: String = surface) -> float:
+	if not wear_enabled:
+		return 1.0
 	if for_surface == "shoulder" or for_surface == "dirt":
 		return clampf(1.0 - 0.30 * wear, 0.65, 1.0)
 	return clampf(1.0 - 0.22 * pow(wear, 1.35), 0.72, 1.0)
@@ -65,11 +68,11 @@ func grip_scale() -> float:
 func exchange_heat(dt: float, slip_w: float, rolling_w: float, speed: float, air_c: float, road_c: float) -> void:
 	# Two thermal masses in J/K. Slip heats the tread, flex heats the carcass.
 	# Coefficients are estimates. Only a loaded tire exchanges heat with the road.
-	if load_n > 0.0 and slip_w > 0.0:
+	if wear_enabled and load_n > 0.0 and slip_w > 0.0:
 		var hot_mult: float = 1.0 + 1.4 * smoothstep(90.0, 140.0, tread_c)
 		var abrasion: float = 1.15 if surface == "shoulder" else (0.85 if surface == "dirt" else 1.0)
 		wear = clampf(wear + dt * slip_w * hot_mult * abrasion / 1.8e7, 0.0, 1.0)
-	var tread_cap: float = 2900.0 * (1.0 - 0.22 * wear)
+	var tread_cap: float = 2900.0 * (1.0 - 0.22 * wear) if wear_enabled else 2900.0
 	var transfer: float = (tread_c - core_c) * 53.0
 	var air_loss: float = (tread_c - air_c) * (8.0 + 1.8 * absf(speed))
 	var road_loss: float = (tread_c - road_c) * 24.0 * clampf(load_n / 2500.0, 0.0, 1.3)

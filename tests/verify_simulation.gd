@@ -25,6 +25,7 @@ func _init() -> void:
 		quit(1)
 		return
 	var node := main_scene.instantiate()
+	node.tire_wear_path = "user://verify_wear_%d.cfg" % Time.get_ticks_usec()
 	root.add_child(node)
 	_gm = node as GameManager
 
@@ -311,7 +312,7 @@ func _physics_process(_delta: float) -> bool:
 			_gm.gamepad.poll_frame(0.016, false, false)
 
 			# Check built-in CloudUpdater manifest & ZIP extraction
-			if _gm.updater == null or _gm.updater.local_build != 19 or _gm.updater.local_version != "v0.16":
+			if _gm.updater == null or _gm.updater.local_build != 20 or _gm.updater.local_version != "v0.16.1":
 				_fail("CloudUpdater manifest mismatch! build=%s ver=%s" % [
 					_gm.updater.local_build if _gm.updater else -1,
 					_gm.updater.local_version if _gm.updater else "null"
@@ -415,6 +416,15 @@ func _check_car_menu() -> void:
 		menu.toggle_pause()
 	if not paused or car.can_process() or not menu.can_process() or not _gm.updater.can_process():
 		_fail("Pause must stop the chassis while keeping the menu and cloud updater active")
+	if not car.tire_wear_enabled or not menu._btn_wear.text.ends_with("ON"):
+		_fail("Wear must default on")
+	menu._btn_wear.grab_focus()
+	menu.handle_pad_nav(false, false, true)
+	if _gm.load_tire_wear() or not menu._btn_wear.text.ends_with("OFF"):
+		_fail("Pad failed to turn wear off and save it")
+	for wheel in car.tires:
+		if wheel.wear_enabled:
+			_fail("Wear still active on current car")
 	menu._btn_car.pressed.emit()
 	menu.toggle_pause()
 	if paused or car.spec.drivetrain != "AWD" or _gm.active_car_index != 0:
@@ -436,6 +446,14 @@ func _check_car_menu() -> void:
 		_fail("Pad selection did not enter free roam in the RWD coupe")
 	if car.tires[0].omega != 0.0 or car.current_gear != 1 or car.boost_bar != 0.0:
 		_fail("Drivetrain state carried over on car switch")
+	for wheel in car.tires:
+		if wheel.wear_enabled:
+			_fail("Car switch lost wear preference")
+	menu._btn_wear.pressed.emit()
+	if not _gm.load_tire_wear() or not car.tires[3].wear_enabled:
+		_fail("Wear failed to switch back on")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(_gm.tire_wear_path))
+	print("[Tire Wear] Default, pad toggle, saved preference and car switch checked")
 	menu._btn_traction.pressed.emit()
 	if car.traction_control:
 		_fail("Traction control did not switch off")

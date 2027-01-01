@@ -26,6 +26,7 @@ enum Quality { LOW, MEDIUM, BALANCED, HIGH }
 const QUALITY_NAMES := ["LOW", "MEDIUM", "BALANCED", "HIGH"]
 const MSAA := [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_4X]
 const BEST_TIME_PATH := "user://zan_ss1_physics2_car%d_best.json"
+var tire_wear_path := "user://tire_wear.cfg"
 var active_car_index: int = 0
 
 var mode: Mode = Mode.RALLY
@@ -85,6 +86,7 @@ func _ready() -> void:
 
 	# 3. Shared test chassis
 	vehicle = RallyVehicle.new()
+	vehicle.tire_wear_enabled = load_tire_wear()
 	vehicle.process_mode = Node.PROCESS_MODE_PAUSABLE
 	vehicle.name = "LancerEvo"
 	vehicle.spec = CarSpec.create_for_index(active_car_index)
@@ -391,6 +393,22 @@ func cycle_controller_layout() -> String:
 	var n := gamepad.cycle_layout()
 	_show_toast("Controller Layout: " + n)
 	return n
+
+
+func load_tire_wear() -> bool:
+	var prefs := ConfigFile.new()
+	if prefs.load(tire_wear_path) != OK:
+		return true
+	var enabled: Variant = prefs.get_value("tires", "wear", true)
+	return enabled if enabled is bool else true
+
+
+func toggle_tire_wear() -> void:
+	vehicle.tire_wear_enabled = not vehicle.tire_wear_enabled
+	var prefs := ConfigFile.new()
+	prefs.set_value("tires", "wear", vehicle.tire_wear_enabled)
+	if prefs.save(tire_wear_path) != OK:
+		_show_toast("Tire wear changed for this session only")
 
 
 func toggle_vibration() -> bool:

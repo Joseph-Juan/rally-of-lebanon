@@ -35,6 +35,8 @@ In v0.11 the front wheels respond sooner when you ease off deep countersteer. Tr
 
 ## Testing grip and suspension
 
+- **Tire wear** starts on. Choose **Start / Esc → Tire Wear** under Traction Control to switch it off for all three cars. Your choice is saved. OFF pauses tread loss and removes the grip and heat-capacity effects of wear. Tires still heat up, cool down and change pressure. Switching back on restores the previous tread condition. Starting a fresh run resets the tires.
+
 - **Adaptive racing line** is available on the Zane stage and Cedar Field lap. Green means go, amber means lift and red means brake. The speed above the road is a guide for the approaching section. It updates with speed, route curvature and estimated tire grip. The player controls all braking and steering. Turn the line off in the pause menu.
 - **Next test** cycles air and road temperature presets. Then enter **Test Circuit** or **Bump Test**. New runs and resets start each tire at air temperature. Zane uses the mild preset. Cold tires warm with use. Sustained scrubbing or wheelspin can overheat a tire, and gentle driving allows it to cool.
 - **Bump Test** starts on a dedicated Cedar Field lane. Compare two speeds over the same bumps. Watch peak vertical acceleration and peak suspension compression. Hold Select or press R to repeat.

@@ -28,13 +28,18 @@ func _run() -> void:
 	gm.start_airfield(1, false, DrivingTrial.Kind.SLALOM)
 	gm.vehicle.auto_transmission = false
 	gm.vehicle.traction_control = false
+	gm.vehicle.tire_wear_enabled = false
 	gm.menu.toggle_pause()
 	gm.menu.benchmark_button.pressed.emit()
 	await process_frame
+	if not gm.vehicle.tire_wear_enabled:
+		push_error("Benchmark must run with standard tire wear")
+		quit(1)
+		return
 	gm.benchmark.failure = "Cancelled"
 	for i in 3:
 		await process_frame
-	if gm.benchmark or not gm.menu.is_open() or gm.active_car_index != 1 or not gm.airfield.trial or gm.vehicle.use_external_input or gm.vehicle.auto_transmission or gm.vehicle.traction_control:
+	if gm.benchmark or not gm.menu.is_open() or gm.active_car_index != 1 or not gm.airfield.trial or gm.vehicle.use_external_input or gm.vehicle.auto_transmission or gm.vehicle.traction_control or gm.vehicle.tire_wear_enabled:
 		push_error("Failed to restore controller, setup or trial")
 		quit(1)
 		return
@@ -51,7 +56,7 @@ func _run() -> void:
 		var row := r.duplicate()
 		row.erase("hitches_m_ms")
 		print("[Benchmark] ", JSON.stringify(row))
-	if run.sections.size() != 2 or not run.failure.is_empty() or not gm.menu.is_open() or gm.vehicle.use_external_input or gm.active_car_index != 1 or gm.menu._card.size.y > 720 or gm.menu._card.size.x > 1280:
+	if run.sections.size() != 2 or not run.failure.is_empty() or not gm.menu.is_open() or gm.vehicle.use_external_input or gm.active_car_index != 1 or gm.vehicle.tire_wear_enabled or gm.menu._card.size.y > 720 or gm.menu._card.size.x > 1280:
 		push_error("Incomplete benchmark or menu overflow")
 		quit(1)
 		return

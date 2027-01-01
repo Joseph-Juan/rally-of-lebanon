@@ -6,10 +6,18 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated** 2027-01-02 by Codex
-- **Playable release on main** `v0.19.2`, build 25, `90b0860` merged as `66442f6`
-- **Active WIP** None. Retained `wip/v0.19.2-audio`.
+- **Playable release on main** `v0.20`, build 26, `432273b` merged as `e259636`
+- **Active WIP** None. Retained `wip/v0.20-evo-hybrid`.
 
-## Current priority — player feedback on the car sounds
+## Current priority — listen to the Evo hybrid before expanding to more cars
+
+- Release via Start / Esc → Install Cloud Update. The player's installation was on v0.19.2 when checked. Only the Evo has recorded layers. No changes to handling or controls.
+- Reviewed the open-source Godot engineaudio plugin before integrating with RallyAudio's existing sample clock. The 256 KiB `assets/audio/evo_i4.bin` holds 64 firing pulses per layer. The four layers share the simulated engine phase and blend with RPM, load, ignition cuts and camera mix. Missing data leaves the procedural engine active.
+- [Credits and sources](CREDITS.md#audio) list all three CC0 donor recordings. They provide exhaust and Honda four-cylinder texture, not a documented Evo VIII recording. A purported Evo VI clip was excluded because the original upload indicated game footage. [Offline builder](tools/bake_evo_audio.py) includes source URLs and checksums. The player needs no tools.
+- Helium suggested seam, transition and car-switch checks. Windows Godot 4.8 editor import, verify_simulation and verify_audio passed including loop joins, sweeps, fallback and car changes. The standalone audio harness still intermittently warns of two objects at shutdown. Short muted WASAPI test at 48 kHz reported zero skips after warmup on all three cars. The live updater on an isolated build 25 copy with relaunch suppressed installed nine files and matched every tracked file at `e259636` before this handoff.
+- Local comparison at `work/.godot/Evo-hybrid-comparison.wav` uses identical scripted inputs, 12 seconds procedural, 0.6 seconds silence, 12 seconds hybrid. Get player feedback on sustained revs and lift-off before expanding the approach.
+
+## Previous release — v0.19.2 procedural audio
 
 - The player specifically requested audio only. Build 25 keeps all driving physics, controls, updater logic and graphics unchanged. The launcher copy was on v0.19 with the repaired updater on disk. Reopen via the usual launcher, then use **Start / Esc → Install Cloud Update**.
 - Reproduced chirping tire tones, an electric turbo whistle and noisy lift-off in isolated Godot renders. Replaced the oscillators with filtered airflow and axle-specific rubber resonances. Smoothed engine speed, varied cylinder firing strength, added induction and mechanical texture, routed single exhaust pulses through the muffler, softened gearbox and gravel, and batched audio output. The source remains procedural.

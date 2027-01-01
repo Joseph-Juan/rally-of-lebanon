@@ -87,6 +87,7 @@ var _first_btn: Button
 var _btn_update: Button
 var _btn_layout: Button
 var _btn_vib: Button
+var _btn_audio: Button
 var _is_open: bool = false
 
 # Calibration wizard UI & state
@@ -572,8 +573,8 @@ func _build_ui() -> void:
 		gm.cycle_vibration_level()
 		_refresh_info()
 	)
-	_add_btn(vb, "Toggle Audio Mute (V)", func():
-		gm.audio_sys.toggle_mute()
+	_btn_audio = _add_btn(vb, "Audio Volume  •  100%  (V Mute)  ›", func():
+		gm.cycle_audio_volume()
 		_refresh_info()
 	)
 	benchmark_result = Label.new()
@@ -647,7 +648,7 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.18"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.19"
 	if _lbl_title:
 		var location := "CEDAR FIELD" if gm.mode == GameManager.Mode.AIRFIELD else "ZANE"
 		_lbl_title.text = "RALLY OF LEBANON — %s (%s)" % [location, ver]
@@ -668,7 +669,7 @@ func _refresh_info() -> void:
 		GameManager.QUALITY_NAMES[gm.quality_level],
 		SkyAndLighting.PRESET_NAMES[gm.sky.preset_index],
 		"AUTO" if gm.vehicle.auto_transmission else "MANUAL",
-		"MUTED" if gm.audio_sys.muted else "ON",
+		gm.audio_sys.get_volume_label() if gm.audio_sys else "100%",
 	]
 	if _lbl_pad_live and gm.gamepad:
 		var pad_name: String = gm.gamepad.device_name if (gm.gamepad.is_connected_pad() and gm.gamepad.device_name != "") else ("PS3 Pad" if gm.gamepad.is_connected_pad() else "No Pad Detected")
@@ -685,3 +686,5 @@ func _refresh_info() -> void:
 		_btn_layout.text = "Layout  •  %s" % gm.gamepad.get_layout_name().replace("Your Layout (L-Stick Steer / R-Stick Camera / R2 Gas / L2 Brake)", "Left steer / Right camera / R2 gas / L2 brake")
 	if _btn_vib and gm.gamepad:
 		_btn_vib.text = "Controller Vibration  •  %s  ›" % gm.gamepad.get_vibration_label()
+	if _btn_audio and gm.audio_sys:
+		_btn_audio.text = "Audio Volume  •  %s  (V Mute)  ›" % gm.audio_sys.get_volume_label()

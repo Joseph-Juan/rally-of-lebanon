@@ -124,6 +124,9 @@ const RPM_KNOTS := [1000, 2000, 3000, 3500, 4000, 5000, 6000, 6500, 7000, 7500]
 @export var max_steer_high_deg: float = 7.5
 @export var steer_speed_rate: float = 3.8
 
+# Data-driven audio profile (swapping cars or adding new layouts needs no RallyAudio edits)
+@export var audio: CarAudioSpec = CarAudioSpec.create_turbo_i4_rally()
+
 # Sample 4G63T torque (Nm) including boost build-up
 func sample_engine_torque(rpm: float, boost_01: float) -> float:
 	var high := 1
@@ -292,6 +295,7 @@ static func create_for_index(index: int) -> CarSpec:
 		car.toe_rear_deg = 0.06
 		car.cold_pressure_front_bar = 2.05
 		car.cold_pressure_rear_bar = 1.88
+		car.audio = CarAudioSpec.create_na_i4_screamer()
 	elif index == 2:
 		car.display_name = "Rally Coupe 2.4"
 		car.short_name = "COUPE 2.4"
@@ -330,6 +334,7 @@ static func create_for_index(index: int) -> CarSpec:
 		car.toe_rear_deg = 0.0
 		car.cold_pressure_front_bar = 1.95
 		car.cold_pressure_rear_bar = 2.00
+		car.audio = CarAudioSpec.create_na_sport_coupe()
 	return car
 
 static func create_evo8_spec() -> CarSpec:

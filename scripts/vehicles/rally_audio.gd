@@ -1,154 +1,768 @@
 class_name RallyAudio
 extends Node
 
-## Warm, deep 4G63T procedural audio synthesizer (NO shrill sine whine!).
-##  - Inline-4 exhaust: warm sawtooth + sub-octave + subtle 2nd harmonic -> tanh overdrive
-##    -> 2-pole State-Variable Low-Pass Filter (rolls off harsh high frequencies smoothly)
-##  - Soft blow-off valve flutter ("stu-tu-tu") ONLY on throttle lift from > 0.45 bar boost
-##  - Deep muffled backfire thumps (< 220 Hz)
-##  - Soft band-passed tire scrub noise (NO pure-sine screech!) & warm gravel rumble
-##  - Instant Mute toggle via V key or Esc menu
+## Data-driven procedural vehicle audio synthesizer.
+## Reads CarAudioSpec from vehicle.spec.audio so adding new engine layouts
+## (I3, I4, Boxer-4, I5, I6, V8) requires zero changes in this script.
+##
+## Architecture:
+##  - Pre-baked 720 deg Otto-cycle excitation wavetables (O(1) runtime cost)
+##    for dual Engine/Induction + Exhaust on-load/off-load layers
+##  - Fixed-length 1D muffler waveguide ring buffer with damped reflection
+##  - Trapezoidal SVF resonators (zero-delay feedback, coefficients computed
+##    once per audio buffer outside the sample loop)
+##  - Physical tarmac tire layers: rolling cavity hum, low-mid rubber tread-shear
+##    scrub, and dual-axle asymmetric stick-slip formant squeal (stereo panned)
+##  - Loose-surface dirt/shoulder rumble, gravel crunch & stochastic stone pings
+##  - Turbo spool + decaying-rate BOV flutter, clutch-coupled gearbox whine,
+##    overrun burble, ignition-cut upshift/limiter/TC crackle, curb/shift thumps,
+##    and camera-perspective mixing (Chase / Close Chase / Hood / Bumper)
+
+const PREFS_PATH := "user://audio_prefs.cfg"
+const VOL_GAINS := [0.0, 0.40, 0.70, 1.00]
+const VOL_LABELS := ["MUTED", "40%", "70%", "100%"]
+const MUFFLER_BUF_SIZE := 256
+const MUFFLER_MASK := 255
+const LUT_SIZE := 512
+
+enum VolLevel {
+	MUTED = 0,
+	LOW = 1,
+	MEDIUM = 2,
+	FULL = 3,
+}
 
 var vehicle: RallyVehicle
+var camera: RallyCamera
 var muted: bool = false
 var last_sample: float = 0.0  # exposed for automated finite/no-clip test verification
+var last_stereo := Vector2.ZERO
+var persist_prefs: bool = true
+var volume_level: int = VolLevel.FULL
+var _last_nonzero_vol: int = VolLevel.FULL
 
 var _player: AudioStreamPlayer
 var _gen: AudioStreamGenerator
 var _pb: AudioStreamGeneratorPlayback
 
 var _sample_rate: float = 44100.0
-var _phase_eng: float = 0.0
-var _phase_sub: float = 0.0
-var _phase_h2: float = 0.0
-var _bov_timer: float = 0.0
+var _cached_spec: CarSpec = null
+var _cached_audio_spec: CarAudioSpec = null
+var _lut_ex_load := PackedFloat32Array()
+var _lut_ex_coast := PackedFloat32Array()
+var _lut_in_load := PackedFloat32Array()
+
+# Engine / drivetrain synthesis state
+var _otto_phase: float = 0.0
+var _turbo_phase: float = 0.0
+var _gear_phase: float = 0.0
+var _lim_phase: float = 0.0
 var _bov_phase: float = 0.0
+var _bov_timer: float = 0.0
+var _bov_peak_boost: float = 0.0
+var _burble_env: float = 0.0
+var _backfire_env: float = 0.0
 var _prev_throttle: float = 0.0
 var _prev_boost: float = 0.0
+var _prev_cut_active: bool = false
+var _smooth_load: float = 0.0
+var _smooth_rpm: float = 1050.0
+var _muffler_buf := PackedFloat32Array()
+var _muffler_idx: int = 0
+var _muffler_lp: float = 0.0
 
-# 2-pole SVF low-pass state (engine exhaust)
-var _svf_lp: float = 0.0
-var _svf_bp: float = 0.0
-# Soft one-pole filter states (BOV, backfire, tire scrub, gravel)
-var _noise_lp: float = 0.0
-var _tire_lp1: float = 0.0
-var _tire_lp2: float = 0.0
-var _bov_lp1 := 0.0
-var _bov_lp2 := 0.0
+# Tire & surface synthesis state
+var _stick_f1: float = 0.0
+var _stick_f2: float = 0.0
+var _stick_r1: float = 0.0
+var _stick_r2: float = 0.0
+var _scrub_phase: float = 0.0
+var _tire_rough_lp: float = 0.0
+var _scrub_lp: float = 0.0
+var _squeal_lp_f: float = 0.0
+var _squeal_lp_r: float = 0.0
+var _pink_b0: float = 0.0
+var _pink_b1: float = 0.0
+var _pink_b2: float = 0.0
+var _dirt_lp_l: float = 0.0
+var _dirt_lp_r: float = 0.0
+var _wind_lp_l: float = 0.0
+var _wind_lp_r: float = 0.0
+var _stone_env_l: float = 0.0
+var _stone_env_r: float = 0.0
+var _thump_env_l: float = 0.0
+var _thump_env_r: float = 0.0
+var _prev_comp_tick: Array[float] = [0.0, 0.0, 0.0, 0.0]
+
+# Smoothed control envelopes
+var _env_roll_hum: float = 0.0
+var _env_scrub: float = 0.0
+var _env_sq_f: float = 0.0
+var _env_sq_r: float = 0.0
+var _env_pan_l: float = 0.5
+var _env_pan_r: float = 0.5
+var _env_dirt_l: float = 0.0
+var _env_dirt_r: float = 0.0
+var _env_gravel: float = 0.0
+var _env_whine: float = 0.0
+
+# Trapezoidal SVF states (ic1eq, ic2eq) packed into Vector2 per filter
+var _svf_ex := Vector2.ZERO
+var _svf_boom := Vector2.ZERO
+var _svf_in := Vector2.ZERO
+var _svf_bov := Vector2.ZERO
+var _svf_hum := Vector2.ZERO
+var _svf_scrub := Vector2.ZERO
+var _svf_sq_f1 := Vector2.ZERO
+var _svf_sq_f2 := Vector2.ZERO
+var _svf_sq_r1 := Vector2.ZERO
+var _svf_sq_r2 := Vector2.ZERO
+var _svf_gravel := Vector2.ZERO
+var _svf_stone_l := Vector2.ZERO
+var _svf_stone_r := Vector2.ZERO
+var _svf_thump_l := Vector2.ZERO
+var _svf_thump_r := Vector2.ZERO
+
+# Stereo DC blocker (18 Hz)
+var _dc_x_l: float = 0.0
+var _dc_y_l: float = 0.0
+var _dc_x_r: float = 0.0
+var _dc_y_r: float = 0.0
+
 var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	_rng.randomize()
+	_muffler_buf.resize(MUFFLER_BUF_SIZE)
+	_muffler_buf.fill(0.0)
+	_load_prefs()
 	_player = AudioStreamPlayer.new()
 	_gen = AudioStreamGenerator.new()
 	_gen.mix_rate = _sample_rate
 	_gen.buffer_length = 0.08
 	_player.stream = _gen
-	_player.volume_db = -10.0
+	_player.volume_db = -80.0 if muted else -9.0
 	add_child(_player)
 	_player.play()
 	_pb = _player.get_stream_playback() as AudioStreamGeneratorPlayback
 
 
 func toggle_mute() -> bool:
-	muted = not muted
-	_player.volume_db = -80.0 if muted else -10.0
+	if muted:
+		volume_level = _last_nonzero_vol
+		muted = false
+	else:
+		if volume_level > VolLevel.MUTED:
+			_last_nonzero_vol = volume_level
+		volume_level = VolLevel.MUTED
+		muted = true
+	if _player:
+		_player.volume_db = -80.0 if muted else -9.0
+	if persist_prefs:
+		_save_prefs()
 	return muted
+
+
+func cycle_volume_level() -> String:
+	# Cycle downward cleanly: 100% -> 70% -> 40% -> MUTED -> 100%
+	match volume_level:
+		VolLevel.FULL:
+			volume_level = VolLevel.MEDIUM
+		VolLevel.MEDIUM:
+			volume_level = VolLevel.LOW
+		VolLevel.LOW:
+			volume_level = VolLevel.MUTED
+		_:
+			volume_level = VolLevel.FULL
+	muted = (volume_level == VolLevel.MUTED)
+	if not muted:
+		_last_nonzero_vol = volume_level
+	if _player:
+		_player.volume_db = -80.0 if muted else -9.0
+	if persist_prefs:
+		_save_prefs()
+	return get_volume_label()
+
+
+func get_volume_label() -> String:
+	return str(VOL_LABELS[clampi(volume_level, 0, VOL_LABELS.size() - 1)])
+
+
+func _save_prefs() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("audio", "volume_level", volume_level)
+	cfg.save(PREFS_PATH)
+
+
+func _load_prefs() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(PREFS_PATH) == OK:
+		volume_level = clampi(int(cfg.get_value("audio", "volume_level", VolLevel.FULL)), VolLevel.MUTED, VolLevel.FULL)
+		muted = (volume_level == VolLevel.MUTED)
+		if not muted:
+			_last_nonzero_vol = volume_level
+
+
+func _ensure_tables(spec: CarSpec) -> CarAudioSpec:
+	var aspec: CarAudioSpec = spec.audio if (spec != null and spec.audio != null) else CarAudioSpec.create_turbo_i4_rally()
+	if spec != _cached_spec or aspec != _cached_audio_spec or _lut_ex_load.size() != LUT_SIZE:
+		_cached_spec = spec
+		_cached_audio_spec = aspec
+		var baked: Dictionary = aspec.bake_tables(LUT_SIZE)
+		_lut_ex_load = baked["exhaust_load"] as PackedFloat32Array
+		_lut_ex_coast = baked["exhaust_coast"] as PackedFloat32Array
+		_lut_in_load = baked["intake_load"] as PackedFloat32Array
+		if _muffler_buf.size() != MUFFLER_BUF_SIZE:
+			_muffler_buf.resize(MUFFLER_BUF_SIZE)
+		_muffler_buf.fill(0.0)
+		_muffler_lp = 0.0
+	return aspec
+
+
+func _svf_coeffs(freq_hz: float, q: float) -> Vector3:
+	var f_clamped: float = clampf(freq_hz, 25.0, 0.42 * _sample_rate)
+	var q_clamped: float = clampf(q, 0.5, 16.0)
+	var g: float = tan(PI * f_clamped / _sample_rate)
+	var k: float = 1.0 / q_clamped
+	var a1: float = 1.0 / (1.0 + g * (g + k))
+	return Vector3(g, k, a1)
+
+
+func _sample_lut(lut: PackedFloat32Array, phase: float) -> float:
+	var idx_f: float = phase * float(LUT_SIZE)
+	var i0: int = int(idx_f) & (LUT_SIZE - 1)
+	var i1: int = (i0 + 1) & (LUT_SIZE - 1)
+	var frac: float = idx_f - floorf(idx_f)
+	return lerpf(lut[i0], lut[i1], frac)
 
 
 func _process(delta: float) -> void:
 	if _pb == null or vehicle == null:
 		return
-	var frames := _pb.get_frames_available()
+	var frames: int = _pb.get_frames_available()
 	if frames <= 0:
 		return
+	render_frames(frames, delta, true)
 
-	var rpm := vehicle.engine_rpm
-	var throttle := vehicle.throttle_in
-	var boost_bar := vehicle.boost_bar
-	var axles := vehicle.paved_scrub
-	var scrub := maxf(axles.x, axles.y)
-	# A brighter front scrub and lower rear growl distinguish the axles.
-	var tire_filter := lerpf(0.075, 0.21, axles.x / maxf(axles.x + axles.y, 0.001))
-	var is_dirt := vehicle.primary_surface == "dirt" or vehicle.primary_surface == "shoulder"
-	var spd_01 := clampf(vehicle.speed_kmh / 140.0, 0.0, 1.0)
-	var rpm_01 := clampf((rpm - 1000.0) / 6500.0, 0.0, 1.0)
 
-	# Detect throttle lift off boost -> brief soft BOV flutter ("stu-tu-tu")
-	if _prev_throttle >= 0.55 and throttle < 0.55 and _prev_boost > 0.45:
-		_bov_timer = 0.26
-		_bov_phase = 0.0
+func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> PackedVector2Array:
+	var capture := PackedVector2Array()
+	if frames <= 0 or vehicle == null:
+		return capture
+	if not push_to_playback:
+		capture.resize(frames)
+
+	var spec: CarSpec = vehicle.spec if vehicle.spec != null else CarSpec.create_evo8_spec()
+	var aspec: CarAudioSpec = _ensure_tables(spec)
+	var inv_sr: float = 1.0 / _sample_rate
+	var vol_gain: float = 0.0 if muted else float(VOL_GAINS[clampi(volume_level, 0, VOL_GAINS.size() - 1)])
+
+	if vol_gain <= 0.0001:
+		for fi in frames:
+			if push_to_playback:
+				_pb.push_frame(Vector2.ZERO)
+			else:
+				capture[fi] = Vector2.ZERO
+		last_stereo = Vector2.ZERO
+		last_sample = 0.0
+		return capture
+
+	var dt_ctrl: float = maxf(delta, 0.001)
+	var rpm: float = clampf(vehicle.engine_rpm, 600.0, 10500.0)
+	var throttle: float = clampf(vehicle.throttle_in, 0.0, 1.0)
+	var boost_bar: float = maxf(0.0, vehicle.boost_bar)
+	var spd_mps: float = absf(vehicle.speed_mps)
+	var spd_kmh: float = vehicle.speed_kmh
+	var spd_01: float = clampf(spd_kmh / 160.0, 0.0, 1.0)
+	var rpm_01: float = clampf((rpm - spec.idle_rpm) / maxf(spec.redline_rpm - spec.idle_rpm, 1000.0), 0.0, 1.0)
+
+	# Smooth RPM & engine load across control updates
+	var ctrl_a: float = 1.0 - exp(-dt_ctrl / 0.025)
+	_smooth_rpm = lerpf(_smooth_rpm, rpm, ctrl_a)
+	var load_raw: float = clampf(lerpf(aspec.min_load_mix, aspec.max_load_mix, throttle), 0.0, 1.0)
+	if spec.max_boost_bar > 0.0:
+		load_raw = clampf(load_raw + 0.14 * (boost_bar / spec.max_boost_bar), 0.0, 1.0)
+	_smooth_load = lerpf(_smooth_load, load_raw, 1.0 - exp(-dt_ctrl / 0.03))
+
+	# Blow-off valve flutter trigger on throttle lift off boost
+	if aspec.bov_flutter_gain > 0.0 and spec.max_boost_bar > 0.0:
+		if _prev_throttle >= 0.50 and throttle < 0.45 and _prev_boost > 0.35:
+			_bov_timer = 0.36
+			_bov_peak_boost = clampf(_prev_boost / spec.max_boost_bar, 0.35, 1.0)
+			_bov_phase = 0.0
 	_prev_throttle = throttle
 	_prev_boost = boost_bar
-	if _bov_timer > 0.0:
-		_bov_timer = maxf(0.0, _bov_timer - delta)
 
-	# Inline-4 firing frequency: 35 Hz idle -> 250 Hz redline
-	var f0 := maxf(28.0, (rpm / 60.0) * 2.0)
-	var inv_sr := 1.0 / _sample_rate
+	# Shift / launch / TC ignition-cut tracking
+	var cut_active: bool = vehicle.motor.cut_left > 0.0
+	if cut_active and not _prev_cut_active:
+		_thump_env_l = maxf(_thump_env_l, 0.28)
+		_thump_env_r = maxf(_thump_env_r, 0.28)
+		if aspec.afterfire_gain > 0.0 and rpm_01 > 0.45:
+			_backfire_env = maxf(_backfire_env, 0.72 * aspec.afterfire_gain)
+	_prev_cut_active = cut_active
+	if vehicle.backfire_timer > 0.0:
+		_backfire_env = maxf(_backfire_env, 0.90 * aspec.afterfire_gain)
 
-	# 2-pole SVF low-pass coefficient (smooth deep exhaust warmth, zero shrill whine!)
-	var cutoff := clampf(lerpf(210.0, 580.0, rpm_01) + throttle * 140.0, 140.0, 950.0)
-	var f_svf := clampf(2.0 * sin(PI * cutoff * inv_sr), 0.005, 0.35)
-	var q_damp := 0.85  # ~Q=1.15 gentle warmth, never ringing
+	# Per-wheel extraction: tarmac cavity hum, rubber scrub, dual-axle squeal,
+	# loose-surface dirt/shoulder rumble + gravel crunch + pebble pings, curb thumps
+	var hum_target: float = 0.0
+	var scrub_target: float = 0.0
+	var sq_f_target: float = 0.0
+	var sq_r_target: float = 0.0
+	var f_slip_sum: float = 0.0
+	var f_load_sum: float = 0.0
+	var f_weight: float = 0.0
+	var r_slip_sum: float = 0.0
+	var r_load_sum: float = 0.0
+	var r_weight: float = 0.0
+	var work_l: float = 0.0
+	var work_r: float = 0.0
+	var dirt_l_target: float = 0.0
+	var dirt_r_target: float = 0.0
+	var gravel_target: float = 0.0
+	var stone_rate_l: float = 0.0
+	var stone_rate_r: float = 0.0
 
-	var backfire_on := (vehicle.backfire_timer > 0.0)
-	var bov_active := (_bov_timer > 0.0)
-	var bov_env_base := clampf(_bov_timer / 0.26, 0.0, 1.0)
-
-	for _i in range(frames):
-		if muted:
-			_pb.push_frame(Vector2.ZERO)
+	var tire_count: int = mini(4, vehicle.tires.size())
+	var speed_hum_gate: float = smoothstep(8.0, 110.0, spd_kmh)
+	for i in tire_count:
+		var tire: RallyTire = vehicle.tires[i]
+		var load_n: float = tire.load_n
+		var is_left: bool = (i % 2 == 0)
+		var is_front: bool = (i < 2)
+		var comp_now: float = vehicle.wheel_compression[i] if i < vehicle.wheel_compression.size() else 0.0
+		var comp_vel: float = (comp_now - _prev_comp_tick[i]) / dt_ctrl
+		_prev_comp_tick[i] = comp_now
+		if load_n <= 10.0:
 			continue
+		if vehicle._settling <= 0.0 and comp_vel > 0.30:
+			var imp: float = clampf((comp_vel - 0.30) * 0.85, 0.0, 1.0)
+			if is_left:
+				_thump_env_l = maxf(_thump_env_l, imp)
+			else:
+				_thump_env_r = maxf(_thump_env_r, imp)
 
-		_phase_eng = fmod(_phase_eng + f0 * inv_sr, 1.0)
-		_phase_sub = fmod(_phase_sub + (f0 * 0.5) * inv_sr, 1.0)
-		_phase_h2 = fmod(_phase_h2 + (f0 * 2.0) * inv_sr, 1.0)
+		var surf: String = tire.surface
+		var load_factor: float = smoothstep(140.0, 2600.0, load_n)
+		var slip_mps: float = tire.scrub
+		var demand: float = 0.0
+		if tire.limits.x > 1.0 and tire.limits.y > 1.0:
+			demand = Vector2(tire.force.x / tire.limits.x, tire.force.y / tire.limits.y).length()
+		var abs_boost: float = 1.0 + 0.35 * clampf(tire.abs_relief, 0.0, 1.0)
 
-		# Warm sawtooth fundamental + chesty sub-octave + modest 2nd harmonic
-		var saw := (_phase_eng * 2.0 - 1.0) * 0.52
-		var sub := sin(_phase_sub * TAU) * 0.34
-		var h2 := sin(_phase_h2 * TAU) * 0.20
-		var raw_eng := saw + sub + h2
+		if surf == "tarmac":
+			hum_target += 0.25 * load_factor * speed_hum_gate
+			var rub: float = smoothstep(0.62, 0.90, demand) * smoothstep(0.30, 1.55, slip_mps) * load_factor * aspec.tire_scrub_gain
+			var sq: float = clampf(smoothstep(0.82, 0.97, demand) * smoothstep(1.05, 3.8, slip_mps) * load_factor * abs_boost, 0.0, 1.25)
+			scrub_target = maxf(scrub_target, rub)
+			var w_energy: float = maxf(tire.slip_power_w, 0.0) + sq * 500.0
+			if is_left:
+				work_l += w_energy
+			else:
+				work_r += w_energy
+			if is_front:
+				sq_f_target = maxf(sq_f_target, sq)
+				if sq > 0.01:
+					f_slip_sum += slip_mps * sq
+					f_load_sum += (load_n / 3500.0) * sq
+					f_weight += sq
+			else:
+				sq_r_target = maxf(sq_r_target, sq)
+				if sq > 0.01:
+					r_slip_sum += slip_mps * sq
+					r_load_sum += (load_n / 3500.0) * sq
+					r_weight += sq
+		elif surf == "dirt" or surf == "shoulder":
+			var loose_w: float = 1.0 if surf == "dirt" else 0.55
+			var roll_d: float = loose_w * load_factor * smoothstep(4.0, 80.0, spd_kmh) * 0.5
+			if is_left:
+				dirt_l_target += roll_d
+			else:
+				dirt_r_target += roll_d
+			gravel_target = maxf(gravel_target, loose_w * load_factor * smoothstep(0.8, 6.0, slip_mps))
+			var p_rate: float = (6.0 + 36.0 * spd_01 + 24.0 * clampf(slip_mps / 6.0, 0.0, 1.0)) * loose_w * load_factor
+			if is_left:
+				stone_rate_l += p_rate
+			else:
+				stone_rate_r += p_rate
 
-		# Soft warm exhaust overdrive
-		var driven := tanh(raw_eng * (1.25 + throttle * 1.05))
+	# Smooth envelopes to prevent zippering or abrupt gating
+	var env_a: float = 1.0 - exp(-dt_ctrl / 0.032)
+	_env_roll_hum = lerpf(_env_roll_hum, hum_target, env_a)
+	_env_scrub = lerpf(_env_scrub, scrub_target, env_a)
+	_env_sq_f = lerpf(_env_sq_f, sq_f_target, env_a)
+	_env_sq_r = lerpf(_env_sq_r, sq_r_target, env_a)
+	_env_dirt_l = lerpf(_env_dirt_l, dirt_l_target, env_a)
+	_env_dirt_r = lerpf(_env_dirt_r, dirt_r_target, env_a)
+	_env_gravel = lerpf(_env_gravel, gravel_target, env_a)
 
-		# 2-pole State-Variable Low-Pass Filter removes harsh > 1 kHz fizz
-		_svf_lp += f_svf * _svf_bp
-		var hp := driven - _svf_lp - q_damp * _svf_bp
-		_svf_bp += f_svf * hp
-		var exh_gain := 0.24 + throttle * 0.20
-		var sig := _svf_lp * exh_gain
+	var total_work: float = work_l + work_r
+	var pan: float = clampf(((work_r - work_l) / maxf(total_work, 1.0)) * 0.34, -0.34, 0.34) if total_work > 20.0 else 0.0
+	_env_pan_l = lerpf(_env_pan_l, 0.5 - pan, env_a)
+	_env_pan_r = lerpf(_env_pan_r, 0.5 + pan, env_a)
 
-		# Low-passed noise source reused for BOV flutter, muffled backfire & gravel
-		var white := _rng.randf_range(-1.0, 1.0)
-		_noise_lp += (white - _noise_lp) * 0.032  # ~220 Hz deep rumble
+	var f_slip_mps: float = f_slip_sum / maxf(f_weight, 0.001) if f_weight > 0.001 else 0.0
+	var f_load_norm: float = f_load_sum / maxf(f_weight, 0.001) if f_weight > 0.001 else 1.0
+	var r_slip_mps: float = r_slip_sum / maxf(r_weight, 0.001) if r_weight > 0.001 else 0.0
+	var r_load_norm: float = r_load_sum / maxf(r_weight, 0.001) if r_weight > 0.001 else 1.0
 
-		# Deep muffled backfire pop (< 220 Hz)
-		if backfire_on:
-			sig += _noise_lp * 0.42
+	# Gearbox whine coupled to clutch engagement, speed, and load
+	var whine_target: float = 0.0
+	if vehicle.current_gear != 0 and aspec.gearbox_whine_gain > 0.0:
+		var gear_load: float = 0.35 + 0.65 * clampf(absf(vehicle.motor.clutch_nm) / 280.0, 0.0, 1.0)
+		whine_target = aspec.gearbox_whine_gain * vehicle.motor.clutch * smoothstep(3.0, 42.0, spd_mps) * gear_load
+	_env_whine = lerpf(_env_whine, whine_target, env_a)
+	var gear_freq: float = clampf(spd_mps * aspec.gearbox_tooth_hz_per_mps * (1.25 if vehicle.current_gear < 0 else 1.0), 180.0, 2600.0)
 
-		# Soft BOV flutter ("stu-tu-tu" at 16 Hz, subtle & low-passed)
-		if bov_active:
-			_bov_phase = fmod(_bov_phase + 16.0 * inv_sr, 1.0)
-			var flutter := pow(0.5 + 0.5 * sin(_bov_phase * TAU), 2.0)
-			_bov_lp1 += (white - _bov_lp1) * 0.14
-			_bov_lp2 += (_bov_lp1 - _bov_lp2) * 0.14
-			sig += _bov_lp2 * flutter * bov_env_base * 0.095
+	# Camera perspective mix (Chase / Close Chase / Hood / Bumper)
+	var cam_mode: int = camera.mode if camera != null else 0
+	var w_eng: float = aspec.engine_gain
+	var w_exh: float = aspec.exhaust_gain
+	var w_tire: float = 1.0
+	var w_gb: float = 1.0
+	var w_wind: float = 1.0
+	if cam_mode == 2:
+		# Hood view: richer induction/turbo/gearbox, softer tailpipe
+		w_eng *= 1.32
+		w_exh *= 0.80
+		w_gb *= 1.45
+		w_tire *= 0.90
+		w_wind *= 1.15
+	elif cam_mode == 3:
+		# Bumper view: stronger road, tire, gravel and wind presence
+		w_tire *= 1.25
+		w_wind *= 1.30
+		w_exh *= 0.92
 
-		# Soft band-passed tire scrub noise from loaded tarmac contacts.
-		if scrub > 0.001:
-			_tire_lp1 += (white - _tire_lp1) * tire_filter
-			_tire_lp2 += (_tire_lp1 - _tire_lp2) * tire_filter
-			var bp_tire := _tire_lp1 - _tire_lp2
-			sig += bp_tire * scrub * 0.24
+	# Precompute trapezoidal SVF coefficients once per buffer
+	var ex_cut: float = lerpf(aspec.exhaust_cutoff_hz.x, aspec.exhaust_cutoff_hz.y, clampf(0.18 + 0.56 * rpm_01 + 0.34 * _smooth_load, 0.0, 1.0))
+	var c_ex: Vector3 = _svf_coeffs(ex_cut, aspec.exhaust_q)
+	var c_boom: Vector3 = _svf_coeffs(aspec.body_boom_hz, 2.0)
+	var in_freq: float = lerpf(aspec.intake_freq_hz.x, aspec.intake_freq_hz.y, rpm_01)
+	var c_in: Vector3 = _svf_coeffs(in_freq, aspec.intake_q)
+	var c_bov: Vector3 = _svf_coeffs(1350.0, 2.3)
+	var c_hum: Vector3 = _svf_coeffs(215.0, 4.2)
+	var c_scrub: Vector3 = _svf_coeffs(310.0 + 150.0 * clampf(_env_scrub, 0.0, 1.0), 3.2)
 
-		# Soft gravel/shoulder rumble (< 260 Hz)
-		if is_dirt and spd_01 > 0.05:
-			sig += _noise_lp * spd_01 * 0.36
+	var f_front: float = clampf((785.0 + 88.0 * f_slip_mps - 40.0 * f_load_norm) * aspec.tire_squeal_pitch_scale, 650.0, 1280.0)
+	var f_rear: float = clampf((585.0 + 68.0 * r_slip_mps - 36.0 * r_load_norm) * aspec.tire_squeal_pitch_scale, 480.0, 960.0)
+	var c_sq_f1: Vector3 = _svf_coeffs(f_front, 7.2)
+	var c_sq_f2: Vector3 = _svf_coeffs(f_front * 1.93, 5.4)
+	var c_sq_r1: Vector3 = _svf_coeffs(f_rear, 7.2)
+	var c_sq_r2: Vector3 = _svf_coeffs(f_rear * 1.93, 5.4)
+	var c_gravel: Vector3 = _svf_coeffs(680.0, 1.35)
+	var c_stone: Vector3 = _svf_coeffs(2450.0, 4.6)
+	var c_thump: Vector3 = _svf_coeffs(aspec.chassis_thump_hz, 2.2)
 
-		sig = clampf(sig, -0.72, 0.72)
-		last_sample = sig
-		_pb.push_frame(Vector2(sig, sig))
+	# 1-pole LP coefficients
+	var a_rough: float = 1.0 - exp(-TAU * 42.0 * inv_sr)
+	var a_scrub_lp: float = 1.0 - exp(-TAU * 820.0 * inv_sr)
+	var a_sq_lp: float = 1.0 - exp(-TAU * 3300.0 * inv_sr)
+	var a_dirt_lp: float = 1.0 - exp(-TAU * 210.0 * inv_sr)
+	var a_wind_lp: float = 1.0 - exp(-TAU * lerpf(280.0, 1180.0, spd_01) * inv_sr)
+	var a_muf_lp: float = 1.0 - exp(-TAU * 1650.0 * inv_sr)
+	var dc_r: float = exp(-TAU * 18.0 * inv_sr)
+
+	# Waveguide delay in samples (clamped within 256-sample ring buffer)
+	var muf_delay: int = clampi(int(round(aspec.muffler_delay_ms * 0.001 * _sample_rate)), 8, MUFFLER_BUF_SIZE - 2)
+	var muf_fb: float = clampf(aspec.muffler_feedback, -0.55, 0.55)
+
+	# Engine cycle frequency (720 deg Otto cycle = RPM / 120 Hz)
+	var otto_inc: float = (_smooth_rpm / 120.0) * inv_sr
+	var turbo_norm: float = clampf(vehicle.motor.spool, 0.0, 1.0)
+	var turbo_freq: float = lerpf(aspec.turbo_freq_hz.x, aspec.turbo_freq_hz.y, turbo_norm)
+	var turbo_inc: float = turbo_freq * inv_sr
+	var gear_inc: float = gear_freq * inv_sr
+	var tc_or_launch_cut: bool = (vehicle.launch_held or vehicle.torque_cut > 0.25) and throttle > 0.25
+	var burble_eligible: bool = throttle < 0.08 and rpm > spec.idle_rpm + 900.0 and aspec.overrun_burble > 0.0
+
+	var stone_prob_l: float = stone_rate_l * inv_sr
+	var stone_prob_r: float = stone_rate_r * inv_sr
+	var decay_stone: float = exp(-inv_sr / 0.0085)
+	var decay_thump: float = exp(-inv_sr / 0.048)
+	var decay_bf: float = exp(-inv_sr / 0.055)
+	var decay_burble: float = exp(-inv_sr / 0.022)
+
+	var sq_f_on: bool = _env_sq_f > 0.002
+	var sq_r_on: bool = _env_sq_r > 0.002
+	var scrub_on: bool = _env_scrub > 0.002
+	var hum_on: bool = _env_roll_hum > 0.002
+	var dirt_on: bool = (_env_dirt_l + _env_dirt_r + _env_gravel) > 0.002 or _stone_env_l > 0.002 or _stone_env_r > 0.002
+	var wind_gain: float = spd_01 * spd_01 * 0.085 * w_wind
+
+	for fi in frames:
+		_otto_phase += otto_inc
+		if _otto_phase >= 1.0:
+			_otto_phase -= floorf(_otto_phase)
+
+		# Pre-baked multi-cylinder excitation tables
+		var ex_on: float = _sample_lut(_lut_ex_load, _otto_phase)
+		var ex_off: float = _sample_lut(_lut_ex_coast, _otto_phase)
+		var in_sig: float = _sample_lut(_lut_in_load, _otto_phase)
+
+		var ex_mix: float = ex_off * aspec.off_load_gain * (1.0 - _smooth_load) + ex_on * aspec.on_load_gain * _smooth_load
+		if cut_active:
+			ex_mix *= 0.25
+		elif tc_or_launch_cut:
+			_lim_phase += 29.0 * inv_sr
+			if _lim_phase >= 1.0:
+				_lim_phase -= 1.0
+			if _lim_phase > 0.55:
+				ex_mix *= 0.22
+
+		# Soft asymmetric exhaust overdrive
+		var ex_driven: float = tanh(ex_mix * (aspec.exhaust_drive * (0.72 + 0.52 * _smooth_load)))
+
+		# Fixed-length 1D muffler waveguide ring buffer with damped reflection
+		var read_idx: int = (_muffler_idx - muf_delay) & MUFFLER_MASK
+		var delayed: float = _muffler_buf[read_idx]
+		_muffler_lp += (delayed - _muffler_lp) * a_muf_lp
+		var wg_in: float = clampf(ex_driven + _muffler_lp * muf_fb, -4.0, 4.0)
+		_muffler_buf[_muffler_idx] = wg_in
+		_muffler_idx = (_muffler_idx + 1) & MUFFLER_MASK
+
+		# Exhaust SVF low-pass
+		var v3_ex: float = wg_in - _svf_ex.y
+		var v1_ex: float = c_ex.z * (_svf_ex.x + c_ex.x * v3_ex)
+		var v2_ex: float = _svf_ex.y + c_ex.x * v1_ex
+		_svf_ex.x = 2.0 * v1_ex - _svf_ex.x
+		_svf_ex.y = 2.0 * v2_ex - _svf_ex.y
+		var exh_lp: float = v2_ex
+
+		# Body-boom exhaust resonance band-pass
+		var v3_bm: float = wg_in - _svf_boom.y
+		var v1_bm: float = c_boom.z * (_svf_boom.x + c_boom.x * v3_bm)
+		var v2_bm: float = _svf_boom.y + c_boom.x * v1_bm
+		_svf_boom.x = 2.0 * v1_bm - _svf_boom.x
+		_svf_boom.y = 2.0 * v2_bm - _svf_boom.y
+
+		# Engine/Induction SVF band-pass
+		var v3_in: float = in_sig - _svf_in.y
+		var v1_in: float = c_in.z * (_svf_in.x + c_in.x * v3_in)
+		var v2_in: float = _svf_in.y + c_in.x * v1_in
+		_svf_in.x = 2.0 * v1_in - _svf_in.x
+		_svf_in.y = 2.0 * v2_in - _svf_in.y
+
+		var mono_drv: float = (exh_lp + v1_bm * 0.42) * w_exh + (v1_in * (0.45 + 0.55 * _smooth_load)) * w_eng
+
+		# Shared white + Paul Kellet pink noise
+		var white: float = _rng.randf_range(-1.0, 1.0)
+		_pink_b0 = 0.99765 * _pink_b0 + white * 0.0990460
+		_pink_b1 = 0.96300 * _pink_b1 + white * 0.2965164
+		_pink_b2 = 0.57000 * _pink_b2 + white * 1.0526913
+		var pink: float = (_pink_b0 + _pink_b1 + _pink_b2 + white * 0.1848) * 0.18
+
+		# Overrun burble & backfire crack/thump
+		if burble_eligible and _rng.randf() < (0.00045 * rpm_01):
+			_burble_env = maxf(_burble_env, _rng.randf_range(0.35, 0.85) * aspec.overrun_burble)
+		if _burble_env > 0.001:
+			_burble_env *= decay_burble
+			mono_drv += (pink * 1.2 + v1_bm * 0.8) * _burble_env * 0.40
+		if _backfire_env > 0.001:
+			_backfire_env *= decay_bf
+			mono_drv += (pink * 1.6 + white * 0.35) * _backfire_env * 0.45
+
+		# Turbo spool whistle + decaying-rate blow-off flutter
+		if aspec.turbo_whistle_gain > 0.0 and spec.max_boost_bar > 0.0 and turbo_norm > 0.05:
+			_turbo_phase += turbo_inc
+			if _turbo_phase >= 1.0:
+				_turbo_phase -= 1.0
+			mono_drv += sin(_turbo_phase * TAU) * turbo_norm * turbo_norm * aspec.turbo_whistle_gain
+
+		if _bov_timer > 0.0:
+			_bov_timer = maxf(0.0, _bov_timer - inv_sr)
+			var bov_t: float = 1.0 - (_bov_timer / 0.36)
+			var flut_hz: float = lerpf(aspec.bov_flutter_hz.x, aspec.bov_flutter_hz.y, bov_t)
+			_bov_phase += flut_hz * inv_sr
+			if _bov_phase >= 1.0:
+				_bov_phase -= 1.0
+			var flut: float = pow(0.5 + 0.5 * sin(_bov_phase * TAU), 2.0) * (1.0 - bov_t) * _bov_peak_boost
+			var v3_bv: float = white - _svf_bov.y
+			var v1_bv: float = c_bov.z * (_svf_bov.x + c_bov.x * v3_bv)
+			var v2_bv: float = _svf_bov.y + c_bov.x * v1_bv
+			_svf_bov.x = 2.0 * v1_bv - _svf_bov.x
+			_svf_bov.y = 2.0 * v2_bv - _svf_bov.y
+			mono_drv += v1_bv * flut * aspec.bov_flutter_gain * 1.85
+
+		# Clutch-coupled rally gearbox whine
+		if _env_whine > 0.0005:
+			_gear_phase += gear_inc
+			if _gear_phase >= 1.0:
+				_gear_phase -= 1.0
+			var gb_wave: float = sin(_gear_phase * TAU) * 0.72 + sin(_gear_phase * TAU * 2.0) * 0.28
+			mono_drv += gb_wave * _env_whine * w_gb
+
+		var out_l: float = mono_drv
+		var out_r: float = mono_drv
+
+		# Asphalt micro-roughness FM jitter for natural stick-slip shimmer
+		_tire_rough_lp += (white - _tire_rough_lp) * a_rough
+		var fm_jit: float = 1.0 + _tire_rough_lp * 0.065
+
+		# Tarmac rolling cavity hum (~215 Hz torus resonance)
+		if hum_on:
+			var v3_hm: float = pink - _svf_hum.y
+			var v1_hm: float = c_hum.z * (_svf_hum.x + c_hum.x * v3_hm)
+			var v2_hm: float = _svf_hum.y + c_hum.x * v1_hm
+			_svf_hum.x = 2.0 * v1_hm - _svf_hum.x
+			_svf_hum.y = 2.0 * v2_hm - _svf_hum.y
+			var hum_out: float = v1_hm * _env_roll_hum * 0.095 * w_tire
+			out_l += hum_out
+			out_r += hum_out
+
+		# Low-mid rubber tread-shear scrub (strictly LP < 820 Hz, zero hiss)
+		if scrub_on:
+			_scrub_phase += (110.0 * fm_jit) * inv_sr
+			if _scrub_phase >= 1.0:
+				_scrub_phase -= 1.0
+			var sc_osc: float = tanh((_scrub_phase * 2.0 - 1.0) * 1.7)
+			var sc_in: float = sc_osc * 0.22 + pink * (0.85 + 0.55 * sc_osc)
+			var v3_sc: float = sc_in - _svf_scrub.y
+			var v1_sc: float = c_scrub.z * (_svf_scrub.x + c_scrub.x * v3_sc)
+			var v2_sc: float = _svf_scrub.y + c_scrub.x * v1_sc
+			_svf_scrub.x = 2.0 * v1_sc - _svf_scrub.x
+			_svf_scrub.y = 2.0 * v2_sc - _svf_scrub.y
+			_scrub_lp += (v1_sc - _scrub_lp) * a_scrub_lp
+			var sc_out: float = _scrub_lp * _env_scrub * 0.34 * w_tire
+			out_l += sc_out * (_env_pan_l * 2.0)
+			out_r += sc_out * (_env_pan_r * 2.0)
+
+		# Dual-axle asymmetric stick-slip tire squeal (high-Q formants, stereo panned)
+		var sq_tot: float = 0.0
+		if sq_f_on:
+			_stick_f1 += (f_front * fm_jit) * inv_sr
+			if _stick_f1 >= 1.0:
+				_stick_f1 -= floorf(_stick_f1)
+			_stick_f2 += (f_front * 1.019 * fm_jit) * inv_sr
+			if _stick_f2 >= 1.0:
+				_stick_f2 -= floorf(_stick_f2)
+			var sf1: float = ((_stick_f1 / 0.78) * 2.0 - 1.0) if _stick_f1 < 0.78 else (1.0 - 2.0 * ((_stick_f1 - 0.78) / 0.22))
+			var sf2: float = ((_stick_f2 / 0.78) * 2.0 - 1.0) if _stick_f2 < 0.78 else (1.0 - 2.0 * ((_stick_f2 - 0.78) / 0.22))
+			var ex_f: float = tanh((sf1 * 0.56 + sf2 * 0.44 + _tire_rough_lp * 0.22) * 1.25)
+			var v3_sf1: float = ex_f - _svf_sq_f1.y
+			var v1_sf1: float = c_sq_f1.z * (_svf_sq_f1.x + c_sq_f1.x * v3_sf1)
+			var v2_sf1: float = _svf_sq_f1.y + c_sq_f1.x * v1_sf1
+			_svf_sq_f1.x = 2.0 * v1_sf1 - _svf_sq_f1.x
+			_svf_sq_f1.y = 2.0 * v2_sf1 - _svf_sq_f1.y
+			var v3_sf2: float = ex_f - _svf_sq_f2.y
+			var v1_sf2: float = c_sq_f2.z * (_svf_sq_f2.x + c_sq_f2.x * v3_sf2)
+			var v2_sf2: float = _svf_sq_f2.y + c_sq_f2.x * v1_sf2
+			_svf_sq_f2.x = 2.0 * v1_sf2 - _svf_sq_f2.x
+			_svf_sq_f2.y = 2.0 * v2_sf2 - _svf_sq_f2.y
+			_squeal_lp_f += ((v1_sf1 + v1_sf2 * 0.26) - _squeal_lp_f) * a_sq_lp
+			sq_tot += _squeal_lp_f * _env_sq_f * 0.088
+
+		if sq_r_on:
+			_stick_r1 += (f_rear * fm_jit) * inv_sr
+			if _stick_r1 >= 1.0:
+				_stick_r1 -= floorf(_stick_r1)
+			_stick_r2 += (f_rear * 1.023 * fm_jit) * inv_sr
+			if _stick_r2 >= 1.0:
+				_stick_r2 -= floorf(_stick_r2)
+			var sr1: float = ((_stick_r1 / 0.78) * 2.0 - 1.0) if _stick_r1 < 0.78 else (1.0 - 2.0 * ((_stick_r1 - 0.78) / 0.22))
+			var sr2: float = ((_stick_r2 / 0.78) * 2.0 - 1.0) if _stick_r2 < 0.78 else (1.0 - 2.0 * ((_stick_r2 - 0.78) / 0.22))
+			var ex_r: float = tanh((sr1 * 0.56 + sr2 * 0.44 + _tire_rough_lp * 0.22) * 1.25)
+			var v3_sr1: float = ex_r - _svf_sq_r1.y
+			var v1_sr1: float = c_sq_r1.z * (_svf_sq_r1.x + c_sq_r1.x * v3_sr1)
+			var v2_sr1: float = _svf_sq_r1.y + c_sq_r1.x * v1_sr1
+			_svf_sq_r1.x = 2.0 * v1_sr1 - _svf_sq_r1.x
+			_svf_sq_r1.y = 2.0 * v2_sr1 - _svf_sq_r1.y
+			var v3_sr2: float = ex_r - _svf_sq_r2.y
+			var v1_sr2: float = c_sq_r2.z * (_svf_sq_r2.x + c_sq_r2.x * v3_sr2)
+			var v2_sr2: float = _svf_sq_r2.y + c_sq_r2.x * v1_sr2
+			_svf_sq_r2.x = 2.0 * v1_sr2 - _svf_sq_r2.x
+			_svf_sq_r2.y = 2.0 * v2_sr2 - _svf_sq_r2.y
+			_squeal_lp_r += ((v1_sr1 + v1_sr2 * 0.26) - _squeal_lp_r) * a_sq_lp
+			sq_tot += _squeal_lp_r * _env_sq_r * 0.088
+
+		if sq_tot != 0.0:
+			sq_tot *= w_tire
+			out_l += sq_tot * (_env_pan_l * 2.0)
+			out_r += sq_tot * (_env_pan_r * 2.0)
+
+		# Loose-surface dirt/shoulder rumble, gravel crunch & stochastic stone pings
+		if dirt_on:
+			var w_l: float = _rng.randf_range(-1.0, 1.0)
+			var w_r: float = _rng.randf_range(-1.0, 1.0)
+			_dirt_lp_l += (w_l - _dirt_lp_l) * a_dirt_lp
+			_dirt_lp_r += (w_r - _dirt_lp_r) * a_dirt_lp
+			out_l += _dirt_lp_l * _env_dirt_l * 0.24 * w_tire
+			out_r += _dirt_lp_r * _env_dirt_r * 0.24 * w_tire
+
+			if _env_gravel > 0.002:
+				var v3_gr: float = (w_l + w_r) * 0.5 - _svf_gravel.y
+				var v1_gr: float = c_gravel.z * (_svf_gravel.x + c_gravel.x * v3_gr)
+				var v2_gr: float = _svf_gravel.y + c_gravel.x * v1_gr
+				_svf_gravel.x = 2.0 * v1_gr - _svf_gravel.x
+				_svf_gravel.y = 2.0 * v2_gr - _svf_gravel.y
+				var gr_out: float = v1_gr * _env_gravel * 0.14 * w_tire
+				out_l += gr_out
+				out_r += gr_out
+
+			if stone_prob_l > 0.0 and _rng.randf() < stone_prob_l:
+				_stone_env_l = maxf(_stone_env_l, _rng.randf_range(0.45, 1.0))
+			if stone_prob_r > 0.0 and _rng.randf() < stone_prob_r:
+				_stone_env_r = maxf(_stone_env_r, _rng.randf_range(0.45, 1.0))
+			if _stone_env_l > 0.002:
+				_stone_env_l *= decay_stone
+				var v3_stl: float = (w_l * _stone_env_l) - _svf_stone_l.y
+				var v1_stl: float = c_stone.z * (_svf_stone_l.x + c_stone.x * v3_stl)
+				var v2_stl: float = _svf_stone_l.y + c_stone.x * v1_stl
+				_svf_stone_l.x = 2.0 * v1_stl - _svf_stone_l.x
+				_svf_stone_l.y = 2.0 * v2_stl - _svf_stone_l.y
+				out_l += v1_stl * 0.58 * w_tire
+			if _stone_env_r > 0.002:
+				_stone_env_r *= decay_stone
+				var v3_str: float = (w_r * _stone_env_r) - _svf_stone_r.y
+				var v1_str: float = c_stone.z * (_svf_stone_r.x + c_stone.x * v3_str)
+				var v2_str: float = _svf_stone_r.y + c_stone.x * v1_str
+				_svf_stone_r.x = 2.0 * v1_str - _svf_stone_r.x
+				_svf_stone_r.y = 2.0 * v2_str - _svf_stone_r.y
+				out_r += v1_str * 0.58 * w_tire
+
+		# Curb / bump / shift chassis thump resonator (panned L/R)
+		if _thump_env_l > 0.002:
+			_thump_env_l *= decay_thump
+			var v3_tl: float = _thump_env_l - _svf_thump_l.y
+			var v1_tl: float = c_thump.z * (_svf_thump_l.x + c_thump.x * v3_tl)
+			var v2_tl: float = _svf_thump_l.y + c_thump.x * v1_tl
+			_svf_thump_l.x = 2.0 * v1_tl - _svf_thump_l.x
+			_svf_thump_l.y = 2.0 * v2_tl - _svf_thump_l.y
+			out_l += v1_tl * 0.52
+		if _thump_env_r > 0.002:
+			_thump_env_r *= decay_thump
+			var v3_tr: float = _thump_env_r - _svf_thump_r.y
+			var v1_tr: float = c_thump.z * (_svf_thump_r.x + c_thump.x * v3_tr)
+			var v2_tr: float = _svf_thump_r.y + c_thump.x * v1_tr
+			_svf_thump_r.x = 2.0 * v1_tr - _svf_thump_r.x
+			_svf_thump_r.y = 2.0 * v2_tr - _svf_thump_r.y
+			out_r += v1_tr * 0.52
+
+		# High-speed stereo-decorrelated wind rush
+		if wind_gain > 0.001:
+			_wind_lp_l += (white - _wind_lp_l) * a_wind_lp
+			_wind_lp_r += (_rng.randf_range(-1.0, 1.0) - _wind_lp_r) * a_wind_lp
+			out_l += _wind_lp_l * wind_gain
+			out_r += _wind_lp_r * wind_gain
+
+		# 18 Hz stereo DC blocker
+		var dc_l: float = out_l - _dc_x_l + dc_r * _dc_y_l
+		_dc_x_l = out_l
+		_dc_y_l = dc_l
+		var dc_r_out: float = out_r - _dc_x_r + dc_r * _dc_y_r
+		_dc_x_r = out_r
+		_dc_y_r = dc_r_out
+
+		# Soft tanh limiter preserving headroom (<= 0.68)
+		var final_l: float = 0.68 * tanh(dc_l * 1.15) * vol_gain
+		var final_r: float = 0.68 * tanh(dc_r_out * 1.15) * vol_gain
+		last_stereo = Vector2(final_l, final_r)
+		last_sample = (final_l + final_r) * 0.5
+		if push_to_playback:
+			_pb.push_frame(last_stereo)
+		else:
+			capture[fi] = last_stereo
+
+	return capture

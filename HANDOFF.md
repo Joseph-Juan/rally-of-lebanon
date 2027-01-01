@@ -6,10 +6,16 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated** 2027-01-01 by Codex
-- **Playable release on main** `v0.16`, build 19, `f6776f6` merged as `de2e47e`
-- **Active WIP** None. Retained `wip/v0.16-drivetrain`.
+- **Playable release on main** `v0.16.1`, build 20, `8bdeb9c` merged as `4a2108d`
+- **Active WIP** None. Retained `wip/v0.16.1-tire-wear`.
 
-## Current priority — player feedback on v0.16
+## Current priority — v0.17 proposal
+
+- The player asked whether to finish physics in v0.17 and move on to graphics. Recommended [one focused braking and driver feedback pass](ROADMAP.md#proposed-v017--braking-and-driver-feedback) before starting a short Zan graphics reference section in v0.18. Both milestones are proposals. Neither has been started.
+- Shipped the requested **Tire Wear** switch separately in v0.16.1. Find it below Traction Control on the right in Start / Esc. Defaults on, saved in `user://tire_wear.cfg`. OFF suspends wear and its effects on grip and heat capacity while retaining tire history. Temperature and pressure still change. ON resumes from the previous wear within the same run. New runs reset the tires as before. The benchmark always uses normal wear, then restores the preference.
+- Godot 4.8 Windows editor and simulation passed with build 20, including controller navigation, preference save/load and car switching. Tire, pedal, handling, three SS1 drives and headless benchmark cancellation/completion passed. OFF held tread constant while the tire heated to 100.3°C at 2.15 bar. Checked the pause menu, wheel table and F3 in rendered 720p screenshots. Used an isolated profile. No controller settings were changed.
+
+## Previous release — v0.16
 
 - The player confirmed that v0.15 handling improved a lot, the Sony PS3 pad can hold 30% and 50% inputs accurately and vibration is working. Keep this input setup. No controller, driver, vibration, tire, suspension, camera or physics tick changes in v0.16. The player updates through **Start / Esc → Install Cloud Update**.
 - The player requested realism informed by other driving games. See [design references, setup estimates and v0.16 results](ROADMAP.md#v016--engine-and-drivetrain). Codex integrated and tested the drivetrain. Helium suggested passive energy, chatter and turbo decay tests. The Evo combines an RS five-speed with US road-car torque and power anchors. The other cars have separate estimated curves. No external runtime dependency.

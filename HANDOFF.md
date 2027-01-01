@@ -5,11 +5,20 @@
 ## Current Status
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
-- **Last Updated:** `2027-01-01` (by Antigravity)
-- **Playable release on main:** `v0.14`, build 17, `acc6402` (merged as `8d458c2`)
-- **Active WIP:** None. Retained `wip/v0.14-tire-physics`.
+- **Last Updated** 2027-01-01 by Codex
+- **Playable release on main** `v0.15`, build 18, `f2f36e2` merged as `f5d7320`
+- **Active WIP** None. Retained `wip/v0.15-suspension`.
 
-## Current priority — player feedback on v0.14
+## Current priority — player feedback on v0.15
+
+- The player requested a review of Antigravity's v0.14 and the next chassis milestone. Update through **Start / Esc → Install Cloud Update**. The installed copy was left alone.
+- Reproduced the v0.14 tire, split-grip braking, bump, Evo and SS1 tests on Windows. Kept the tire force curves. Corrected stale surface and load readings in the air and F3 camber that omitted chassis lean. Added tire flex in mm and a readable background. Verified both tracks in rendered screenshots.
+- All three cars now share road movement between pressure-dependent tire flex and suspension travel. Each has its own roll centers and anti-dive and anti-squat settings. The forces act at the road with a one-tick delay on bar and linkage inputs. Helium suggested independent load and moment checks. Codex implemented and tested them. See [measurements and model limits](ROADMAP.md#v015--suspension-and-chassis). Rates and geometry are estimates with massless vertical hubs.
+- Windows Godot 4.8 editor and simulation passed with build 18 and ZIP extraction. Camera at 55 FPS, handling, tire and pedal, racing line, trials, airfield and three SS1 drives passed. The full `tools/validate_driving.py` run now includes `verify_suspension.gd` in addition to Evo, maneuvers, Turn 1, bumps, recovery and the rendered benchmark. Isolated settings were used. Local report is `.godot/driving-18.json`.
+- At 57.6 km/h the Evo's peak bump dropped from 0.580 to 0.488 g and wheel samples below 100 N fell from 267 to 98. Settling took 40 ticks vs 39. Evo skidpad 0.957 g, slalom 89.66 km/h, delayed Turn 1 cue 2.62 m. At 1280×720 Balanced the Iris Xe averaged 57.9 FPS on Zan and 79.0 on Cedar Field with 1% lows of 39.2 and 48.6 and zero frames over 50 ms on both measured routes.
+- Check player impressions on the bump lane, Zan and steering release after Turn 1. The new chassis has automated coverage and still needs player feel feedback. Next planned milestone is v0.16 engine and drivetrain. Preserve the existing PS3 mapping, FPS display and 120 Hz simulation.
+
+## Previous release — v0.14
 - Released **v0.14 (build 17)** via `Start / Esc → Install Cloud Update`: comprehensive four-tire (`FL`, `FR`, `RL`, `RR`) contact physics while keeping the existing Godot rigid-body integration, suspension (`v0.15`), and drivetrain (`v0.16`) architecture intact. See [v0.14 results and v0.14–v0.16 roadmap](ROADMAP.md#v014--four-tire-contact-physics-surface-slip-alignment-pressure-and-wear).
 - **What changed:** Surface-specific Pacejka slip, slide-loss, and ABS windows (`tarmac` 10° peak / loss 0.063, `shoulder` 18° / 0.014, `dirt` 24° / 0.002); smooth `tanh` load sensitivity; load/pressure-dependent lateral carcass relaxation; 3D dynamic camber (chassis lean + static negative camber + compression gain) and static toe per axle across all 3 cars (rendered on all 4 wheel pivots); Pacejka sign-crossing pneumatic trail `Mz`; gas-law hot inflation pressure (`bar`) coupled to carcass stiffness and grip; frictional slip-work tread wear (`%`) resetting cleanly on run reset; expanded 5-column `WheelTable` (`RPM | TEMP | BAR | TREAD | SPRING` + `F/R` load split) and `F3` 4-tire telemetry (`[T/S/D]`, slip, camber, pressure, tread health, total `Mz`).
 - **Verification (Linux Godot 4.8.stable headless, 120 Hz):** Editor import, `verify_simulation.gd` (`build=17 ver=v0.14`, zero warnings), `verify_tires.gd` (new surface profiles, monotonic pressure `1.94 → 2.18 bar` & wear `93.7%`, camber symmetry `0.000 N` & `Mz -52.7 Nm`, split-grip tarmac/dirt 90–0 braking `5438 vs 2500 N` max yaw `10.9°`, and RWD 20 s donuts `RL 138.0°C / 2.23 b / 93.5%`), `verify_handling.gd` (AWD/FWD/RWD incl. RWD weak correction `57.4°`), `verify_recovery.gd`, `verify_stage_drive.gd`, `verify_airfield.gd`, `verify_bumps.gd`, `verify_camera.gd` (55 fps), `verify_racing_line.gd`, `verify_trials.gd`, and `tools/validate_driving.py --headless` all passed with zero errors. Evo VIII scorecard: `0–60 mph 4.57 s`, `60–0 mph 33.48 m`, `skidpad 0.956 g`, `1/4 mi 13.239 s @ 103.09 mph`, adaptive slalom `89.68 km/h`, lane change `78.92 km/h`, Turn 1 delayed cue `2.63 m`.

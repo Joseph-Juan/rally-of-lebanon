@@ -1,5 +1,5 @@
 {
-  "build": 22,
-  "version": "v0.18",
-  "title": "2D stop-rock, 3-ray round-wheel contact, left-foot braking and gentler PS3 vibration"
+  "build": 23,
+  "version": "v0.19",
+  "title": "Data-driven car audio architecture, stick-slip tire squeal and surface audio"
 }

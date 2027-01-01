@@ -17,6 +17,10 @@
 - [Poly Haven](https://polyhaven.com/license) provides the 1K diffuse maps in `assets/landscape/` under CC0. These include [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Gravelly Sand](https://polyhaven.com/a/gravelly_sand), [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) and the bark from [Pine Tree 01](https://polyhaven.com/a/pine_tree_01).
 - Visual references for Zane include [Les Plus Beaux Villages du Liban](https://www.pbvliban.org/village/zane/) and [the village square on Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Zan-square-church-tree.jpg). No reference photographs are bundled.
 
+## Audio
+- Physical cylinder excitation (`piston_motion`, blowdown `fuel_ignition`, intake/exhaust valve windows) and damped 1D exhaust waveguide concepts in `scripts/vehicles/car_audio_spec.gd` and `scripts/vehicles/rally_audio.gd` are adapted in original GDScript from Baldan, Lachambre, Delle Monache & Rocchesso (2015) (*"Physically informed car engine sound synthesis for virtual and augmented environments"*) and [`DasEtwas/enginesound`](https://github.com/DasEtwas/enginesound) ([MIT license and copyright notice](licenses/enginesound-MIT.txt)). No external audio samples or Rust code are bundled.
+- The data-driven dual `Engine/Induction` + `Exhaust` load-mixing model and camera-perspective filtering follow the architecture described in the [BeamNG.drive Engine Sound Tuning documentation](https://documentation.beamng.com/modding/vehicle/sections/sounds/engine_audio/).
+
 ## Engine
 - The combined slip and wheel torque calculations in `scripts/vehicles/rally_tire.gd` adapt Dechode's [Godot Advanced Vehicle via hoodedice's Godot 4 port](https://github.com/hoodedice/Godot-Advanced-Vehicle-4.x/blob/b9af3d680d40fb0e9a961886e0a572a19172228f/scripts/WheelSuspension.gd). [MIT license and copyright notice](licenses/Godot-Advanced-Vehicle-MIT.txt). No demo models or sounds are included.
 - **Godot Engine 4.8** (https://godotengine.org/) — MIT License.

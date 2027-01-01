@@ -126,6 +126,7 @@ func _ready() -> void:
 	audio_sys.process_mode = Node.PROCESS_MODE_PAUSABLE
 	audio_sys.name = "RallyAudio"
 	audio_sys.vehicle = vehicle
+	audio_sys.camera = cam
 	add_child(audio_sys)
 
 	# 6. Co-Driver Pacenotes
@@ -423,6 +424,12 @@ func cycle_vibration_level() -> String:
 	return label
 
 
+func cycle_audio_volume() -> String:
+	var label := audio_sys.cycle_volume_level()
+	_show_toast("Audio Volume: " + label)
+	return label
+
+
 func _show_toast(msg: String) -> void:
 	status_toast = msg
 	toast_timer = 2.8
@@ -500,7 +507,7 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("toggle_telemetry"):
 		hud.toggle_telemetry()
 	if Input.is_action_just_pressed("toggle_mute") or (gamepad != null and gamepad.just_toggle_mute):
-		_show_toast("Audio: " + ("MUTED" if audio_sys.toggle_mute() else "ON"))
+		_show_toast("Audio: " + ("MUTED" if audio_sys.toggle_mute() else audio_sys.get_volume_label()))
 
 	if gamepad:
 		gamepad.update_vibration(vehicle, false)

@@ -62,6 +62,7 @@ def main():
                          ("verify_suspension", "SUSPENSION CHECKS PASSED"),
                          ("verify_powertrain", "POWERTRAIN CHECKS PASSED"),
                          ("verify_braking", "BRAKING CHECKS PASSED"),
+                         ("verify_audio", "AUDIO CHECKS PASSED"),
                          ("verify_recovery", "HIGH SPEED RECOVERY CHECKS PASSED")]:
         log = run(args.godot, name, banner)
         report[name] = [s for s in log.splitlines() if re.match(r"^(?:\[?(?:AWD|FWD|RWD)\b|flat |bumps )", s)]

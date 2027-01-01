@@ -377,6 +377,33 @@ Following player review of `v0.17`, the driving feel was approved with four targ
 | `v0.21+` | **Lebanese Walls, Props & Textures** | Dry-stone retaining walls, concrete barriers, weathered asphalt/dirt materials, and roadside village props. |
 | Final Phase | **New Realistic Lebanese Map** | Built after physics, audio, and performance optimization are signed off. |
 
+### v0.19 — Data-driven vehicle audio architecture, stick-slip tire squeal and surface synthesis
+
+After approving `v0.18`, the player requested an audio overhaul designed so **adding new cars later requires only data configuration without redesigning the audio system**, grounded in real racing sims and open-source GitHub implementations.
+
+#### Research & Architecture
+
+- **Engine excitation & exhaust pipe concepts:** Adapted in original GDScript from Baldan, Lachambre, Delle Monache & Rocchesso (2015) and [`DasEtwas/enginesound`](https://github.com/DasEtwas/enginesound) ([MIT license](licenses/enginesound-MIT.txt)). No external audio samples or Rust code are bundled.
+- **Data-driven vehicle layering:** Every `CarSpec` now carries `@export var audio: CarAudioSpec` ([`scripts/vehicles/car_audio_spec.gd`](scripts/vehicles/car_audio_spec.gd)), inspired by the dual `Engine/Induction` + `Exhaust` load-mixing model in [BeamNG.drive Engine Sound Tuning documentation](https://documentation.beamng.com/modding/vehicle/sections/sounds/engine_audio/). Adding future cars (`I3`, `I4`, `Boxer-4`, `I5`, `I6`, `V8`) requires assigning or creating a `CarAudioSpec` resource with zero changes to `RallyAudio`.
+- **O(1) runtime DSP (`scripts/vehicles/rally_audio.gd`):** Pre-bakes 512-sample zero-mean 720° Otto-cycle wavetables (`exhaust_load`, `exhaust_coast`, `intake_load`) on car load, feeds them through a fixed-length 256-sample 1D muffler waveguide ring buffer and trapezoidal zero-delay SVF resonators (coefficients computed once per buffer, zero per-frame allocations during playback), and applies camera-perspective weighting (`Chase`, `Close Chase`, `Hood`, `Bumper`).
+- **Tire, surface & mechanical layers:** Replaced `v0.18`'s flat filtered white-noise "rustling" with 3 tarmac tire regimes per wheel — rolling cavity hum (`215 Hz`), low-mid rubber tread-shear scrub (`< 820 Hz` LP, `0.1%` hiss), and dual-axle detuned asymmetric stick-slip formant squeal (front understeer pitched higher than rear drift, stereo-panned L/R by wheel slip work). Added loose-surface dirt/shoulder rumble, crushed-gravel slide crunch, stochastic metallic wheel-arch stone-spray pings (`2450 Hz`), curb/shift chassis thuds (`74 Hz`), turbo spool + decaying-rate BOV flutter, clutch-coupled rally gearbox whine, overrun burble, stereo wind rush, and a saved 4-level pause-menu volume control (`100% / 70% / 40% / MUTED`).
+
+#### Linux Godot 4.8 spectral measurements (`tests/verify_audio.gd`, build 23)
+
+| Check | Measured v0.19 |
+| --- | ---: |
+| Engine firing order peaks at 3,600 RPM (`I4` / `I3` / `I6`) | 120.0 / 90.0 / 180.0 Hz (exact targets) |
+| Unequal-header `Boxer-4` vs even-header `I4` (`60 / 120 Hz` ratio) | 0.230 vs 0.009 (`25.6×` stronger 1× crank rumble) |
+| 4,500 RPM WOT / coast RMS (`AWD` / `FWD` / `RWD`) | 3.88× / 3.06× / 3.38× (`16.8–17.7×` mid power) |
+| Turbo `BOV` lift (`900–2200 Hz` ratio, `AWD` vs NA `FWD`/`RWD`) | 3.13× (`AWD`), zero fake BOV on NA cars |
+| Tarmac heavy slide tire squeal (`spectral crest` / `scrub hiss > 2.2 kHz`) | 39.27× resonant peak / 0.1% hiss |
+| Front vs rear axle squeal pitch (`peak` / `centroid`) | 1170 / 1089 Hz (front) vs 850 / 857 Hz (rear) |
+| Stereo slide panning (`L/R` RMS on left / right slide) | 0.3481 / 0.0882 (left) · 0.0904 / 0.3630 (right) |
+| Dirt debris (`1.8–3.6 kHz` vs tarmac / pebble temporal crest) | 59.2× energy / 4.75 crest |
+| Curb / bump `< 130 Hz` thump ratio | 36.21× |
+
+**Next up:** `v0.20` — **Optimization & Smoothness Pass (before graphics)**.
+
 ## Development practice
 
 - Keep one release owner. Give small audits and independent test or UI tasks to lighter agents. Read the latest handoff, work on a branch, review the diff and finish with a pushed handoff. Keep the player on the one-click updater.

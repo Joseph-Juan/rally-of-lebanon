@@ -30,8 +30,12 @@ var gamepad: GamepadController
 var speed_mps: float = 0.0
 var speed_kmh: float = 0.0
 var forward_speed: float = 0.0
-var engine_rpm: float = 1050.0
-var boost_bar: float = 0.0
+const Powertrain = preload("res://scripts/vehicles/powertrain.gd")
+var motor := Powertrain.new()
+var engine_rpm: float:
+	get: return motor.rpm
+var boost_bar: float:
+	get: return motor.boost_bar
 var current_gear: int = 1   # -1 = R, 0 = N, 1..5 = gears
 var steer_angle_rad: float = 0.0
 var throttle_in: float = 0.0
@@ -68,7 +72,6 @@ var wheel_dust: Array[CPUParticles3D] = []
 
 var visual_refs: Dictionary = {}
 var _prev_vel: Vector3 = Vector3.ZERO
-var _shift_cut := 0.0
 var _hill_hold := true
 var _shift_cooldown: float = 0.0
 var _manual_override_timer: float = 0.0
@@ -189,7 +192,8 @@ func _reset_wheels() -> void:
 	centre_transfer_nm = 0.0
 	axle_transfer_nm = Vector2.ZERO
 	_keyboard_brake_time = 0.0
-	_shift_cut = 0.0
+	motor = Powertrain.new()
+	motor.rpm = spec.idle_rpm
 	_shift_cooldown = 0.0
 	backfire_timer = 0.0
 	_prev_throttle = 0.0
@@ -209,8 +213,6 @@ func reset_to_pose(pos: Vector3, yaw_rad: float) -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	current_gear = 1
-	engine_rpm = spec.idle_rpm
-	boost_bar = 0.0
 	steer_angle_rad = 0.0
 	is_reversing = false
 	reverse_in = false
@@ -314,15 +316,10 @@ func _read_inputs(delta: float) -> void:
 				if gamepad.just_shift_down:
 					shift_dn_pressed = true
 					gamepad.just_shift_down = false
-			if shift_up_pressed and current_gear < spec.gear_ratios.size():
-				is_reversing = false
-				current_gear = maxi(1, current_gear + 1)
+			if shift_up_pressed and request_shift(current_gear + 1):
 				_manual_override_timer = 3.0
-				_shift_cut = 0.11
-			elif shift_dn_pressed and current_gear > 1:
-				current_gear -= 1
+			elif shift_dn_pressed and request_shift(current_gear - 1):
 				_manual_override_timer = 3.0
-				_shift_cut = 0.11
 
 	if frozen_for_countdown:
 		# Allow revving the Evo at the start line!
@@ -378,13 +375,27 @@ func steering_range(stick: float, forward: float, sideways: float) -> float:
 	return minf(base + reserve, deg_to_rad(spec.max_steer_low_deg))
 
 
+func request_shift(gear: int) -> bool:
+	if current_gear < 1 or gear < 1 or gear > spec.gear_ratios.size() or abs(gear - current_gear) != 1 or motor.cut_left > 0.0:
+		return false
+	var lower := gear < current_gear
+	# Protect both manual and assisted shifts against a mechanical over-rev.
+	if lower and absf(_shaft_speed()) * spec.ratio(gear) * Powertrain.TO_RPM > spec.redline_rpm:
+		return false
+	motor.shift(spec, lower)
+	current_gear = gear
+	_shift_cooldown = 0.30 if not lower else 0.26
+	if not lower:
+		backfire_timer = 0.08
+	return true
+
+
 func _update_drivetrain(delta: float) -> void:
 	var local_vel := global_transform.basis.inverse() * linear_velocity
 	forward_speed = -local_vel.z
 	speed_mps = linear_velocity.length()
 	speed_kmh = speed_mps * 3.6
 
-	_shift_cut = maxf(0.0, _shift_cut - delta)
 	if _shift_cooldown > 0.0:
 		_shift_cooldown -= delta
 	if _manual_override_timer > 0.0:
@@ -396,7 +407,7 @@ func _update_drivetrain(delta: float) -> void:
 	if launch_held:
 		is_reversing = false
 		current_gear = 1
-		_shift_cut = 0.0
+		motor.cut_left = 0.0
 		_keyboard_brake_time = 0.0
 	# GT6 dedicated Reverse (△) vs Keyboard brake-to-reverse
 	if not frozen_for_countdown:
@@ -425,42 +436,13 @@ func _update_drivetrain(delta: float) -> void:
 				is_reversing = false
 				current_gear = 1
 
-	var gear_ratio := spec.reverse_ratio if current_gear < 0 else (spec.gear_ratios[clampi(current_gear - 1, 0, spec.gear_ratios.size() - 1)] if current_gear > 0 else 0.0)
-	var wheel_omega := absf(_shaft_speed())
-	var driven_rpm := wheel_omega * gear_ratio * spec.final_drive * 60.0 / TAU
-	var rev_th: float = 1.0 if (is_reversing and reverse_in) else throttle_in
-	var free_rev_target := lerpf(spec.idle_rpm, spec.redline_rpm * 0.96, rev_th)
-
-	if launch_held:
-		engine_rpm = move_toward(engine_rpm, lerpf(spec.idle_rpm, spec.redline_rpm * 0.65, rev_th), delta * 10500.0)
-	elif frozen_for_countdown or current_gear == 0:
-		engine_rpm = move_toward(engine_rpm, free_rev_target, delta * 9500.0)
-	else:
-		var slip_blend := clampf(1.0 - absf(forward_speed) / 8.0, 0.0, 1.0)
-		var target_rpm := maxf(spec.idle_rpm, lerpf(driven_rpm, maxf(driven_rpm, free_rev_target * 0.68), slip_blend * rev_th))
-		engine_rpm = clampf(move_toward(engine_rpm, target_rpm, delta * 8200.0), spec.idle_rpm, spec.redline_rpm + 200.0)
-
 	# Avoid upshifting solely because the driven wheels have broken traction.
-	if auto_transmission and _manual_override_timer <= 0.0 and not frozen_for_countdown and not is_reversing and _shift_cooldown <= 0.0:
-		if engine_rpm >= spec.shift_up_rpm and current_gear < spec.gear_ratios.size() and wheel_omega * spec.wheel_radius < absf(forward_speed) * 1.22 + 1.0:
-			current_gear += 1
-			_shift_cooldown = 0.30
-			_shift_cut = 0.12
-			backfire_timer = 0.08
+	if auto_transmission and _manual_override_timer <= 0.0 and not frozen_for_countdown and not is_reversing and not launch_held and _shift_cooldown <= 0.0:
+		var wheel_omega := absf(_shaft_speed())
+		if engine_rpm >= spec.shift_up_rpm and wheel_omega * spec.wheel_radius < absf(forward_speed) * 1.22 + 1.0:
+			request_shift(current_gear + 1)
 		elif engine_rpm <= spec.shift_down_rpm and current_gear > 1:
-			current_gear -= 1
-			_shift_cooldown = 0.26
-			_shift_cut = 0.08
-
-	# 4G63T turbocharger spool
-	if spec.max_boost_bar <= 0.0:
-		boost_bar = 0.0
-		return
-	var boost_target := 0.0
-	if rev_th > 0.25 and engine_rpm > 2400.0:
-		boost_target = clampf((engine_rpm - 2200.0) / 2400.0, 0.0, 1.0) * rev_th
-	var spool_rate := 3.4 if boost_target > boost_bar / spec.max_boost_bar else 5.5
-	boost_bar = move_toward(boost_bar, boost_target * spec.max_boost_bar, spool_rate * spec.max_boost_bar * delta)
+			request_shift(current_gear - 1)
 
 
 func _shaft_speed() -> float:
@@ -478,25 +460,16 @@ func _drive_torque(delta: float) -> float:
 			if tires[i].load_n > 100.0 and tires[i].drive_nm > 0.0:
 				slip = maxf(slip, tires[i].slip_ratio)
 	var threshold := 0.11 if primary_surface == "tarmac" else 0.18
-	var reduction := 0.85 * smoothstep(threshold, threshold + 0.24, slip)
-	torque_cut = move_toward(torque_cut, reduction, delta * (10.0 if reduction > torque_cut else 2.0))
+	# At low speed the flywheel is still discharging through the clutch.
+	# Reduce the initial ignition cut to avoid a stall as the tires hook up.
+	var max_cut := lerpf(0.36, 0.75, smoothstep(0.0, 9.0, absf(forward_speed)))
+	var reduction := max_cut * smoothstep(threshold, threshold + 0.24, slip)
+	torque_cut = move_toward(torque_cut, reduction, delta * (8.0 if reduction > torque_cut else 4.0))
 	if not traction_control:
 		torque_cut = 0.0
-	if launch_held or frozen_for_countdown or current_gear == 0 or _shift_cut > 0.0:
-		return 0.0
-	var ratio := spec.reverse_ratio if is_reversing else spec.gear_ratios[current_gear - 1]
-	var pedal := (1.0 if reverse_in else brake_in) if is_reversing else throttle_in
-	var boost := boost_bar / maxf(0.01, spec.max_boost_bar)
-	var speed := _shaft_speed()
-	var rpm := absf(speed) * ratio * spec.final_drive * 60.0 / TAU
-	var limiter := 1.0 - smoothstep(spec.redline_rpm - 200.0, spec.redline_rpm + 100.0, rpm)
-	var torque := spec.sample_engine_torque(engine_rpm, boost) * pedal * limiter * (1.0 - torque_cut)
-	if is_reversing:
-		torque *= -0.55
-	# Closed-throttle engine drag drops away as the automatic clutch opens.
-	var clutch := smoothstep(spec.idle_rpm, spec.idle_rpm * 1.6, rpm)
-	torque -= signf(speed) * (1.0 - pedal) * clutch * (11.0 + rpm * 0.004)
-	return torque * ratio * spec.final_drive * spec.drivetrain_efficiency
+	var pedal := (1.0 if reverse_in else brake_in) * 0.55 if is_reversing else throttle_in
+	var open := frozen_for_countdown or (handbrake_on and spec.front_share() < 1.0)
+	return motor.begin_step(spec, delta, current_gear, _shaft_speed(), pedal, torque_cut, launch_held, open, traction_control)
 
 
 func _wheel_steer(i: int) -> float:
@@ -621,7 +594,7 @@ func _apply_suspension_and_tires(delta: float) -> void:
 	if spec.drivetrain == "AWD" and not handbrake_on:
 		var delta_omega := (tires[0].omega + tires[1].omega - tires[2].omega - tires[3].omega) * 0.5
 		var coupling := 1.0 - smoothstep(0.02, 0.24, brake_in)
-		centre_transfer_nm = clampf(delta_omega * 50.0, -650.0, 650.0) * coupling
+		centre_transfer_nm = spec.centre_lock_nm(torque, delta_omega, is_reversing, delta) * coupling
 	for axle in 2:
 		var share := spec.front_share() if axle == 0 else 1.0 - spec.front_share()
 		var difference := tires[axle * 2].omega - tires[axle * 2 + 1].omega
@@ -701,6 +674,13 @@ func _apply_suspension_and_tires(delta: float) -> void:
 		wheel_dust[i].color = Color("d4dadf") if surf == "tarmac" else Color("c4a576")
 		wheel_dust[i].emitting = not holding and load_n > 120.0 and (scrub > 4.0 or (surf != "tarmac" and absf(local.x) > 3.5))
 
+	var impulse := motor.finish_step(spec, delta, _shaft_speed())
+	if impulse != 0.0:
+		for i in 4:
+			var share := spec.front_share() if i < 2 else 1.0 - spec.front_share()
+			var correction := impulse * share * 0.5
+			tires[i].omega += correction / spec.wheel_inertia
+			tires[i].drive_nm += correction / delta
 	avg_slip_ratio = slip_accum * 0.25
 
 

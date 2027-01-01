@@ -223,8 +223,8 @@ This compares the old and new defaults. Background workloads vary. A single zero
 | Milestone | Focus | Scope boundaries |
 | --- | --- | --- |
 | **v0.14 (released)** | Tires, grip, sliding, understeer/oversteer and recovery | Four independent contact patches (`FL`, `FR`, `RL`, `RR`), surface-specific Pacejka slip and slide-loss curves (`tarmac`, `shoulder`, `dirt`), per-surface ABS windows, smooth `tanh` load sensitivity, load/pressure-dependent lateral carcass relaxation, 3D dynamic camber & static toe per car, Pacejka sign-crossing pneumatic trail `Mz`, gas-law hot inflation pressure (`bar`), slip-work tread wear (`%`), split-grip tarmac/dirt braking verification, and 5-column `WheelTable` + `F3` telemetry. |
-| **v0.15 (current)** | Suspension and chassis | Dynamic weight-transfer geometry (roll centers, anti-dive/anti-squat pitch), rough-road bump absorption and rebound control on Lebanese mountain tarmac, body roll coupling, and high-speed chassis stability. |
-| **v0.16 (next)** | Engine and drivetrain | Transmission ratio and shift-cut dynamics, clutch engagement and flywheel inertia, front/center/rear differential lock and coast refinement, turbocharger boost transient/lag fidelity, and closed-throttle engine braking. |
+| **v0.15 (released)** | Suspension and chassis | Dynamic weight-transfer geometry (roll centers, anti-dive/anti-squat pitch), rough-road bump absorption and rebound control on Lebanese mountain tarmac, body roll coupling, and high-speed chassis stability. |
+| **v0.16 (current)** | Engine and drivetrain | Transmission ratio and shift-cut dynamics, clutch engagement and flywheel inertia, front/center/rear differential lock and coast refinement, turbocharger boost transient/lag fidelity, and closed-throttle engine braking. |
 
 #### v0.13.2 vs v0.14 headless 120 Hz comparison (`tools/validate_driving.py --headless`)
 
@@ -280,6 +280,37 @@ Run `tests/verify_suspension.gd` at 120 Hz or use `tools/validate_driving.py`. B
 | Turn 1 max line error at 95 / 110 km/h | 2.01 / 11.89 m | 2.00 / 11.76 m |
 
 Unloaded samples count each wheel on each physics tick. The softer impacts cost one or two ticks of settling time. The driving scores include the scripted driver's behavior. They cannot certify real-car fidelity.
+
+### v0.16 — Engine and drivetrain
+
+The player confirmed the v0.15 driving feel, steady 30% and 50% trigger inputs and working vibration on the Sony pad. This release leaves the controller, tire curves, chassis, camera and 120 Hz tick rate intact.
+
+#### Reference choices
+
+- [VDrift's parameter guide](https://github.com/VDrift/vdrift/blob/master/docs/Car_parameters.md) separates engine inertia, clutch torque capacity and timed shifts. [BeamNG's manual gearbox controller](https://documentation.beamng.com/modding/vehicle/vehicle_system/controller/main/vehiclecontroller/shiftlogic-manualgearbox/) describes clutch assistance and rev matching. [Rigs of Rods](https://docs.rigsofrods.org/vehicle-creation/fileformat-truck/) documents turbo lag and bypass behavior. We used these as design references. The implementation is local GDScript.
+- The Evo uses the [Mitsubishi Evolution VIII RS W5M51 five-speed ratios](https://www.tuningevo.club/manuals/EVO_8/2003_Lancer_Evo_8_Technical_Infomation_Manual.pdf#page=23). The full-load curve is anchored to the US road car's [published torque and power peaks](https://www.motortrend.com/reviews/2003-mitsubishi-lancer-evolution-3) of 273 lb-ft at 3,500 rpm and 271 hp at 6,500 rpm. The RS gearbox and US reference engine are a hybrid setup. Intermediate torque samples, inertia, clutch capacity, differential settings and the hatch and coupe curves are estimates.
+
+#### Model and limitations
+
+The crank accelerates from net engine torque and flywheel inertia. The clutch predicts a torque from shaft speed and previous road resistance, then corrects the angular impulse using the measured wheel response. Positive and negative torque include driveline losses in the direction of power flow. The automatic clutch limits torque near idle. The launch limiter estimates exhaust flow with reduced combustion torque. With traction control active, a held launch meters clutch engagement as the tires spin up. Ordinary starts let the engine build revs from idle.
+
+Shifts open the clutch, interrupt torque and progressively re-engage. Downshifts use a throttle blip and reject a target gear above redline. The Evo tracks turbo spool separately from manifold pressure. The center coupling and front/rear plates have different drive and coast responses. The one-way front differential on the hatch retains preload on lift. The model still uses a rigid shaft, fixed transmission efficiency and estimated turbo time constants. It omits clutch heating, wear and gearbox damage.
+
+#### Windows Godot 4.8 comparison
+
+| Evo measurement | v0.15 | v0.16 |
+| --- | ---: | ---: |
+| 0–60 mph TC on, timed from brake release | 4.57 s | 4.55 s |
+| 60–0 mph with brakes already applied | 33.46 m | 33.72 m |
+| Best 3 s lateral acceleration | 0.957 g | 0.961 g |
+| Quarter mile TC off | 13.240 s at 103.09 mph | 13.169 s at 105.99 mph |
+| Adaptive slalom / double lane change | 89.66 / 78.91 km/h | 89.51 / 79.07 km/h |
+| Turn 1 max error holding 95 / 110 km/h | 2.00 / 11.76 m | 2.00 / 12.04 m |
+| Turn 1 delayed braking cue error | 2.62 m | 2.55 m |
+
+The 60–0 distance is still 1.41 m longer than the road test. The slalom driver and timing protocol still differ from the reference. Neither result warrants a global grip change.
+
+Run `tests/verify_powertrain.gd` at 120 Hz or use `tools/validate_driving.py`. The checks cover passive coasting energy in forward and reverse, clutch capacity, boost decay, partial pedals, shift interruption, re-engagement and downshift protection. After 83 ms at 4,000 rpm the Evo reached 0.97 bar following a brief lift and 0.37 bar from a stopped rotor. On Cedar Field the Evo's peak wheel overspeed during the brake launch was 3.2 km/h with traction control and 37.0 km/h without it.
 
 ## Development practice
 

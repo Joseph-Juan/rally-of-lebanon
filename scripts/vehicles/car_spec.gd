@@ -45,14 +45,29 @@ const CAR_COUNT := 3
 @export var shift_up_rpm: float = 6900.0
 @export var shift_down_rpm: float = 3800.0
 @export var max_boost_bar: float = 1.45
-@export var gear_ratios: PackedFloat32Array = PackedFloat32Array([3.15, 2.08, 1.50, 1.13, 0.88])
-@export var reverse_ratio: float = 3.30
-@export var final_drive: float = 4.53
+@export var gear_ratios: PackedFloat32Array = PackedFloat32Array([2.785, 1.950, 1.444, 1.096, 0.825])
+@export var reverse_ratio: float = 3.416
+@export var final_drive: float = 4.529
 @export var drivetrain_efficiency: float = 0.88
 @export var front_torque_split: float = 0.48   # AWD centre split
-@export var torque_scale: float = 0.87
+@export var torque_scale: float = 1.0
 @export var boost_gain: float = 0.62
+# Net full-load torque in Nm at each RPM knot.
+# Evo peaks anchored to 370 Nm at 3500 and 271 hp at 6500 (ROADMAP).
+const RPM_KNOTS := [1000, 2000, 3000, 3500, 4000, 5000, 6000, 6500, 7000, 7500]
+@export var full_load_nm := PackedFloat32Array([170, 232, 342, 370, 369, 358, 319, 297, 260, 215])
 @export var wheel_inertia: float = 1.35  # kg m² for one wheel
+# Effective crank + flywheel inertia, dry clutch torque limit and shift timing.
+@export var engine_inertia := 0.135 # kg m²
+@export var clutch_capacity_nm := 535.0
+@export var clutch_engage_s := 0.105
+@export var shift_open_s := 0.085
+@export var overrun_nm := Vector2(9.0, 0.0037) # constant + per rpm
+@export var turbo_spool_s := 0.135
+@export var turbo_coast_s := 0.36
+@export var centre_preload_nm := 90.0
+@export var centre_drive := 0.18
+@export var centre_coast := 0.06
 # Plate differential trial. Values are per axle (front, rear) at the wheels.
 # Ramp fractions bound torque transferred between shafts, not total axle torque.
 @export var diff_preload_nm := Vector2(9.0, 20.0)
@@ -104,14 +119,17 @@ const CAR_COUNT := 3
 
 # Sample 4G63T torque (Nm) including boost build-up
 func sample_engine_torque(rpm: float, boost_01: float) -> float:
-	var n := clampf(rpm / redline_rpm, 0.0, 1.05)
-	# Naturally aspirated base curve (low-end grunt -> taper at redline)
-	var na := 185.0 + 95.0 * sin(clampf(n * 1.18, 0.0, 1.0) * PI)
-	if n > 0.85:
-		na *= lerpf(1.0, 0.76, (n - 0.85) / 0.2)
-	# Turbocharger boost adds strong mid-range pull (3500-5600 RPM)
-	var boost_mult := 1.0 + boost_01 * boost_gain
-	return na * torque_scale * boost_mult
+	var high := 1
+	while high < RPM_KNOTS.size() - 1 and rpm > RPM_KNOTS[high]:
+		high += 1
+	var t := clampf(inverse_lerp(RPM_KNOTS[high - 1], RPM_KNOTS[high], rpm), 0.0, 1.0)
+	var peak := lerpf(full_load_nm[high - 1], full_load_nm[high], t) * torque_scale
+	if max_boost_bar <= 0.0:
+		return peak
+	# The torque table already includes steady boost. Scale the off-boost
+	# curve by the fraction of boost available during the transient.
+	var steady := smoothstep(1900.0, 3500.0, rpm)
+	return peak * (1.0 + boost_gain * minf(steady, boost_01)) / (1.0 + boost_gain * steady)
 
 
 func suspension_force(front: bool, stroke: float, rate: float) -> float:
@@ -182,6 +200,22 @@ func front_share() -> float:
 	return clampf(front_torque_split, 0.0, 1.0)
 
 
+func ratio(gear: int) -> float:
+	if gear == 0:
+		return 0.0
+	return final_drive * (-reverse_ratio if gear < 0 else gear_ratios[gear - 1])
+
+
+func centre_lock_nm(input_nm: float, delta_omega: float, reverse: bool, dt: float) -> float:
+	if drivetrain != "AWD":
+		return 0.0
+	var ramp := centre_drive if (input_nm < 0.0) == reverse else centre_coast
+	var capacity := minf(650.0, centre_preload_nm + ramp * absf(input_nm))
+	# Two wheels per side of the centre clutch, so the reduced inertia is Iw.
+	var limit := minf(capacity, wheel_inertia * absf(delta_omega) / dt)
+	return clampf(delta_omega * 50.0, -limit, limit)
+
+
 func axle_lock_nm(axle: int, input_nm: float, delta_omega: float, reverse: bool, dt: float) -> float:
 	# The drive and overrun faces of the ramp load the clutch differently.
 	# Preload still resists slip when the gearbox is temporarily unloaded.
@@ -192,7 +226,13 @@ func axle_lock_nm(axle: int, input_nm: float, delta_omega: float, reverse: bool,
 	# impulses on two identical wheels may equalize but never reverse slip.
 	var impulse_limit := wheel_inertia * absf(delta_omega) / (2.0 * dt)
 	var limit := minf(capacity, impulse_limit)
-	return clampf(delta_omega * diff_response[axle], -limit, limit)
+	# On lift the plates unload to preload plus the shallower coast ramp.
+	# With two ramps, also reduce the small-slip response on coast.
+	# A one-way diff has no coast ramp but still has mechanical preload.
+	var response := diff_response[axle]
+	if not power and diff_drive[axle] > 0.0 and diff_coast[axle] > 0.0:
+		response *= lerpf(1.0, sqrt(diff_coast[axle] / diff_drive[axle]), smoothstep(0.0, 250.0, absf(input_nm)))
+	return clampf(delta_omega * response, -limit, limit)
 
 
 # Handling prototypes share a body and wheelbase until the driving feel is signed off.
@@ -208,9 +248,15 @@ static func create_for_index(index: int) -> CarSpec:
 		car.anti_squat = 0.08
 		car.tire_vertical_rate = 198000.0
 		car.center_of_mass = Vector3(0, 0.48, -0.32)
-		car.torque_scale = 0.67
+		car.full_load_nm = PackedFloat32Array([125, 148, 168, 175, 179, 183, 175, 165, 148, 117])
+		car.reverse_ratio = 3.30
 		car.max_boost_bar = 0.0
 		car.wheel_inertia = 1.05
+		car.engine_inertia = 0.095
+		car.clutch_capacity_nm = 250.0
+		car.shift_open_s = 0.12
+		car.clutch_engage_s = 0.125
+		car.overrun_nm = Vector2(7.0, 0.0029)
 		car.diff_preload_nm = Vector2(10, 0)
 		car.diff_drive = Vector2(0.08, 0)
 		car.diff_coast = Vector2.ZERO
@@ -241,9 +287,14 @@ static func create_for_index(index: int) -> CarSpec:
 		car.anti_squat = 0.20
 		car.tire_vertical_rate = 215000.0
 		car.center_of_mass = Vector3(0, 0.44, -0.035)
-		car.torque_scale = 0.96
+		car.full_load_nm = PackedFloat32Array([173, 206, 229, 245, 249, 249, 240, 230, 210, 182])
+		car.reverse_ratio = 3.30
 		car.max_boost_bar = 0.0
 		car.wheel_inertia = 1.22
+		car.engine_inertia = 0.115
+		car.clutch_capacity_nm = 370.0
+		car.shift_open_s = 0.10
+		car.overrun_nm = Vector2(10.0, 0.0041)
 		car.diff_preload_nm = Vector2(0, 25)
 		car.diff_drive = Vector2(0, 0.12)
 		car.diff_coast = Vector2(0, 0.07)

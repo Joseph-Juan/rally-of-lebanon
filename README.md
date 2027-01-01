@@ -8,7 +8,7 @@ Built as a modular **Lebanon Driving Platform**:
 
 ---
 
-## Quick Start & 1-Click Cloud Updates (v0.12)
+## Quick Start & 1-Click Cloud Updates
 
 1. Download **Godot 4.8 (standard build)** from [godotengine.org](https://godotengine.org/download/) and unzip it in your `Downloads` folder.
 2. Unzip this project once, then double-click **`Play_Rally_Of_Lebanon.bat`** on Windows to launch **straight into the game** *(no editor UI needed — or import `project.godot` in Godot and click Play `▶`)*.
@@ -25,6 +25,13 @@ Open the pause menu with **Start** or **Esc**. Press **Test car** to cycle betwe
 All three use the same Evo body for now. Traction control defaults on and can be switched off in the menu. Simplified ABS remains active on the foot brake. The handbrake can lock the rear wheels. See the [development plan](ROADMAP.md) for the driving tests, measurements and goals.
 
 In v0.11 the front wheels respond sooner when you ease off deep countersteer. Try the Evo at Cedar Field, then unwind the stick as the car straightens. Holding opposite lock too long can still send the car into a slide the other way. All three cars use the same steering update on Zane, where the road surface and camera motion are smoother.
+
+## Testing the engine and gearbox
+
+- **Launch the Evo.** At rest on Cedar Field, hold L2, squeeze R2, then release L2. With traction control on, the automatic clutch feeds in power. With it off, a hard launch can spin the tires. No clutch button is needed.
+- **Listen for the gears.** Power pauses during an upshift. The engine blips on downshifts, and the gearbox refuses a lower gear if it would push the engine past redline.
+- **Compare throttle response.** In the Evo, lift briefly and get back on R2, then try again after a longer coast. A spinning turbo rebuilds boost faster. The hatch and coupe have naturally aspirated engines.
+- **Press F3 for details.** Clutch percentage shows engagement. Slip in rpm is the difference between the engine and gearbox input speeds. Negative clutch torque means the wheels are driving the engine. Turbo percentage shows spool, while the boost gauge shows intake pressure.
 
 ## Testing grip and suspension
 
@@ -91,7 +98,7 @@ L3 (left stick click) has no driving action in Your Layout. Setup includes it fo
 
 ---
 
-## What's Inside (v0.12)
+## What's Inside
 
 ### Real-World Zane Tile (`data/tiles/zan_0_0/`)
 The game loads prebuilt local data. Scenery follows the available maps, with estimated details where coverage is incomplete.
@@ -177,6 +184,7 @@ godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://t
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_airfield.gd
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_bumps.gd
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_suspension.gd
+godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_powertrain.gd
 godot4 --headless --path . --fixed-fps 120 --script res://tests/verify_tires.gd
 godot4 --headless --path . --script res://tests/verify_racing_line.gd
 godot4 --headless --path . --fixed-fps 120 --script res://tests/measure_evo.gd

@@ -25,13 +25,19 @@ const CAR_COUNT := 3
 @export var max_compression: float = 0.24
 @export var spring_stiffness_front: float = 42000.0
 @export var spring_stiffness_rear: float = 38500.0
-@export var damper_bump: float = 4400.0
-@export var damper_rebound: float = 5200.0
-@export var damper_knee_mps: float = 0.22
-@export var fast_bump_ratio: float = 0.42
-@export var fast_rebound_ratio: float = 0.38
+@export var damper_bump: float = 5300.0
+@export var damper_rebound: float = 6300.0
+@export var damper_knee_mps: float = 0.16
+@export var fast_bump_ratio: float = 0.28
+@export var fast_rebound_ratio: float = 0.26
 @export var anti_roll_front: float = 11500.0
 @export var anti_roll_rear: float = 9500.0
+# Effective link geometry and vertical tire rates are setup estimates.
+# Roll centers measured above the road, pitch fractions of CG height.
+@export var roll_center_m := Vector2(0.065, 0.105)
+@export var anti_dive := 0.18
+@export var anti_squat := 0.13
+@export var tire_vertical_rate := 230000.0 # N/m at cold pressure
 
 # 4G63T Turbocharged Engine & 5-Speed Close-Ratio Rally Gearbox
 @export var idle_rpm: float = 1050.0
@@ -122,6 +128,52 @@ func suspension_force(front: bool, stroke: float, rate: float) -> float:
 	return spring * stroke + damper + stop
 
 
+func free_radius(front: bool) -> float:
+	# wheel_radius is the rolling radius under the nominal static corner load.
+	var front_weight := (wheelbase_rear_z - center_of_mass.z) / (wheelbase_rear_z - wheelbase_front_z)
+	var fraction := front_weight if front else 1.0 - front_weight
+	return wheel_radius + 0.5 * mass_kg * 9.81 * fraction / tire_vertical_rate
+
+
+func solve_stroke(front: bool, previous: float, road: float, tire_rate: float, bias_n: float, dt: float) -> float:
+	# Massless hub. Road closure is shared between spring travel and tire
+	# deflection. Solve the damper implicitly at 120 Hz, including its knee.
+	# With tire_rate = 0 this also gives free droop during loss of contact.
+	var spring := spring_stiffness_front if front else spring_stiffness_rear
+	var residual := tire_rate * (road - previous) - spring * previous - bias_n
+	var damping := damper_bump if residual >= 0.0 else damper_rebound
+	var slope := (spring + tire_rate) * dt
+	var speed := residual / (slope + damping)
+	if absf(speed) > damper_knee_mps:
+		var fast := fast_bump_ratio if speed > 0.0 else fast_rebound_ratio
+		var knee := signf(speed) * damper_knee_mps
+		speed = knee + (residual - knee * (slope + damping)) / (slope + damping * fast)
+	var stroke := clampf(previous + dt * speed, 0.0, max_compression)
+	var start := max_compression * 0.8
+	if stroke <= start:
+		return stroke
+	# Only the progressive stop is nonlinear. Its positive slope bounds the
+	# solution between the start of the stop and the linear estimate.
+	var end := stroke
+	for iteration in 16:
+		stroke = (start + end) * 0.5
+		if suspension_force(front, stroke, (stroke - previous) / dt) + bias_n > tire_rate * (road - stroke):
+			end = stroke
+		else:
+			start = stroke
+	return stroke
+
+
+func link_transfer(front_right_n: float, rear_right_n: float, forward_n: float, height: float) -> Vector4:
+	# +X tire force (right turn) loads the left wheels. Forward thrust
+	# loads the rear. Only the geometric portion bypasses spring motion.
+	var f := front_right_n * roll_center_m.x / (2.0 * track_half_front)
+	var r := rear_right_n * roll_center_m.y / (2.0 * track_half_rear)
+	var anti := anti_squat if forward_n > 0.0 else anti_dive
+	var pitch := 0.5 * forward_n * height * anti / (wheelbase_rear_z - wheelbase_front_z)
+	return Vector4(f - pitch, -f - pitch, r + pitch, -r + pitch)
+
+
 func front_share() -> float:
 	if drivetrain == "FWD":
 		return 1.0
@@ -151,6 +203,10 @@ static func create_for_index(index: int) -> CarSpec:
 		car.short_name = "HATCH 1.6"
 		car.drivetrain = "FWD"
 		car.mass_kg = 1070.0
+		car.roll_center_m = Vector2(0.055, 0.115)
+		car.anti_dive = 0.15
+		car.anti_squat = 0.08
+		car.tire_vertical_rate = 198000.0
 		car.center_of_mass = Vector3(0, 0.48, -0.32)
 		car.torque_scale = 0.67
 		car.max_boost_bar = 0.0
@@ -163,8 +219,8 @@ static func create_for_index(index: int) -> CarSpec:
 		car.final_drive = 4.86
 		car.spring_stiffness_front = 38000.0
 		car.spring_stiffness_rear = 27500.0
-		car.damper_bump = 3400.0
-		car.damper_rebound = 4200.0
+		car.damper_bump = 4100.0
+		car.damper_rebound = 5100.0
 		car.anti_roll_front = 8000.0
 		car.anti_roll_rear = 10000.0
 		car.brake_force_front = 9700.0
@@ -180,6 +236,10 @@ static func create_for_index(index: int) -> CarSpec:
 		car.short_name = "COUPE 2.4"
 		car.drivetrain = "RWD"
 		car.mass_kg = 1210.0
+		car.roll_center_m = Vector2(0.055, 0.090)
+		car.anti_dive = 0.16
+		car.anti_squat = 0.20
+		car.tire_vertical_rate = 215000.0
 		car.center_of_mass = Vector3(0, 0.44, -0.035)
 		car.torque_scale = 0.96
 		car.max_boost_bar = 0.0

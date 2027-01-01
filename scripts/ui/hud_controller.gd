@@ -194,7 +194,8 @@ func _build_ui() -> void:
 	_lbl_telemetry.visible = false
 	_lbl_telemetry.anchor_left = 1.0; _lbl_telemetry.anchor_right = 1.0
 	_lbl_telemetry.offset_left = -355; _lbl_telemetry.offset_right = -18
-	_lbl_telemetry.offset_top = 18; _lbl_telemetry.offset_bottom = 330
+	_lbl_telemetry.offset_top = 18; _lbl_telemetry.offset_bottom = 308
+	_lbl_telemetry.add_theme_stylebox_override("normal", _make_panel_style(Color("101a25dc"), Color("38cbbd")))
 	_lbl_telemetry.add_theme_font_size_override("font_size", 13)
 	_lbl_telemetry.add_theme_color_override("font_color", Color(0.75, 0.96, 0.82))
 	_hud_root.add_child(_lbl_telemetry)
@@ -273,6 +274,7 @@ func _process(_delta: float) -> void:
 	if gm == null or vehicle == null:
 		return
 	_top_box.visible = not gm.menu.is_open()
+	_lbl_telemetry.visible = _show_telemetry and not gm.menu.is_open()
 	# F3 includes the same reading. Avoid duplicate counters or a paused value.
 	_fps_panel.visible = fps_enabled and not _show_telemetry and not gm.menu.is_open()
 	if _fps_panel.visible:
@@ -389,11 +391,14 @@ func _process(_delta: float) -> void:
 		for wi in 4:
 			var wt := vehicle.tires[wi]
 			var s_code := "T" if wt.surface == "tarmac" else ("S" if wt.surface == "shoulder" else ("D" if wt.surface == "dirt" else "-"))
-			var cam_deg: float = vehicle._wheel_dynamic_camber_deg(wi, vehicle.wheel_compression[wi])
+			# Convert the patch angle to wheel-relative camber (inward negative).
+			var side := -1.0 if wi % 2 == 0 else 1.0
+			var cam := "%+.1f°" % (side * rad_to_deg(wt.camber_rad)) if wt.load_n > 0.0 else "AIR"
 			mz_total += wt.aligning_mz_nm
-			wheel_lines += "%s [%s] %+5.1f°  cam %+4.1f°  %.2fb  %3d%%\n" % [
-				wheel_names[wi], s_code, rad_to_deg(wt.slip_angle), cam_deg, wt.pressure_bar, roundi(wt.tread_health_pct())
+			wheel_lines += "%s [%s] %+.1f°  cam %s  %.2fb  %d%%\n" % [
+				wheel_names[wi], s_code, rad_to_deg(wt.slip_angle), cam, wt.pressure_bar, roundi(wt.tread_health_pct())
 			]
+		var flex := vehicle.tire_deflection_m * 1000.0
 		_lbl_telemetry.text = (
 			"TELEMETRY (F3)\n"
 			+ "FPS: %d  |  GFX: %s\n" % [Engine.get_frames_per_second(), GameManager.QUALITY_NAMES[gm.quality_level]]
@@ -403,6 +408,7 @@ func _process(_delta: float) -> void:
 			+ "Slip: %.2f  LatG: %.2f  LonG: %.2f\n" % [vehicle.avg_slip_ratio, vehicle.lateral_g, vehicle.longitudinal_g]
 			+ "Diff transfer (Nm)  F %+.0f   C %+.0f   R %+.0f\n" % [vehicle.axle_transfer_nm.x, vehicle.centre_transfer_nm, vehicle.axle_transfer_nm.y]
 			+ wheel_lines
+			+ "Tire flex (mm)  F %.1f / %.1f   R %.1f / %.1f\n" % [flex.x, flex.y, flex.z, flex.w]
 			+ "Time: %s" % SkyAndLighting.PRESET_NAMES[gm.sky.preset_index]
 		)
 
@@ -469,8 +475,11 @@ class WheelTable extends Control:
 		var front_load: float = car.tires[0].load_n + car.tires[1].load_n
 		var rear_load: float = car.tires[2].load_n + car.tires[3].load_n
 		var total_load: float = front_load + rear_load
-		var f_pct: int = roundi(100.0 * front_load / total_load) if total_load > 1.0 else 50
-		_cell(0, 158, "SIDE %.2fg  UP %+.2fg  F/R %d/%d%%" % [absf(car.lateral_g), car.vertical_g, f_pct, 100 - f_pct], LABEL)
+		var split := "AIR"
+		if total_load > 1.0:
+			var f_pct := roundi(100.0 * front_load / total_load)
+			split = "F/R %d/%d%%" % [f_pct, 100 - f_pct]
+		_cell(0, 158, "SIDE %.2fg  UP %+.2fg  %s" % [absf(car.lateral_g), car.vertical_g, split], LABEL)
 		var left: float = car.tires[0].load_n + car.tires[2].load_n
 		var right: float = car.tires[1].load_n + car.tires[3].load_n
 		if left + right > 1.0:

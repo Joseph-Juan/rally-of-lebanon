@@ -87,7 +87,7 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 	load_n = load
 	scrub = 0.0
 	drive_nm = torque
-	surface = p_surface if p_surface != "none" else surface
+	surface = p_surface
 	camber_rad = p_camber_rad
 	aligning_mz_nm = 0.0
 	current_pressure_bar()

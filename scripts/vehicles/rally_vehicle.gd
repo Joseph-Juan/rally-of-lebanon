@@ -58,6 +58,10 @@ var wheel_hits: Array[Dictionary] = []
 var wheel_local_pos: Array[Vector3] = []
 var wheel_compression: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var prev_compression: Array[float] = [0.0, 0.0, 0.0, 0.0]
+var tire_deflection_m := Vector4.ZERO
+var link_load_n := Vector4.ZERO
+var _patch_right_n := Vector4.ZERO
+var _patch_forward_n := Vector4.ZERO
 var wheel_spin_angle: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var wheel_surfaces: Array[String] = ["tarmac", "tarmac", "tarmac", "tarmac"]
 var wheel_dust: Array[CPUParticles3D] = []
@@ -157,6 +161,12 @@ func set_car(new_spec: CarSpec) -> void:
 
 func _reset_wheels() -> void:
 	tires.clear()
+	wheels_grounded = 0
+	primary_surface = "none"
+	tire_deflection_m = Vector4.ZERO
+	link_load_n = Vector4.ZERO
+	_patch_right_n = Vector4.ZERO
+	_patch_forward_n = Vector4.ZERO
 	_settling = 0.65
 	peak_bump_g = 0.0
 	peak_travel_mm = 0.0
@@ -166,7 +176,8 @@ func _reset_wheels() -> void:
 		tire.core_c = air_c
 		tire.cold_pressure_bar = spec.cold_pressure_front_bar if i < 2 else spec.cold_pressure_rear_bar
 		tire.wear = 0.0
-		tire.surface = "tarmac"
+		tire.surface = "none"
+		wheel_surfaces[i] = "none"
 		tire.current_pressure_bar()
 		tires.append(tire)
 		wheel_spin_angle[i] = 0.0
@@ -515,7 +526,6 @@ func _wheel_camber_rad(i: int, right: Vector3, comp: float) -> float:
 
 func _apply_suspension_and_tires(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
-	var max_ray_len := spec.rest_length + spec.wheel_radius
 	var exclude := [get_rid()]
 
 	var surf_counts := {"tarmac": 0, "shoulder": 0, "dirt": 0}
@@ -523,8 +533,12 @@ func _apply_suspension_and_tires(delta: float) -> void:
 	var slip_accum := 0.0
 	var normal_loads: Array[float] = [0.0, 0.0, 0.0, 0.0]
 
-	# Pass 1: Raycasts & spring/damper compression
+	# Pass 1: measure road closure with the tire fully extended.
+	var closure := Vector4.ZERO
+	var height := 0.0
+	var hits := 0
 	for i in range(4):
+		var max_ray_len := spec.rest_length + spec.free_radius(i < 2)
 		prev_compression[i] = wheel_compression[i]
 		var wp_world := global_transform * wheel_local_pos[i]
 		var ray_dir := -global_transform.basis.y
@@ -533,16 +547,45 @@ func _apply_suspension_and_tires(delta: float) -> void:
 		query.collide_with_areas = false
 		var hit := space.intersect_ray(query)
 
+		wheel_hits[i] = hit
 		if hit.is_empty():
-			wheel_compression[i] = move_toward(wheel_compression[i], 0.0, delta * 3.5)
+			_patch_right_n[i] = 0.0
+			_patch_forward_n[i] = 0.0
+			continue
+		var dist := wp_world.distance_to(hit.position)
+		closure[i] = max_ray_len - dist
+		height += dist + center_of_mass.y - spec.wheel_attach_y
+		hits += 1
+
+	# Use last tick's actual road forces in chassis axes, including steering.
+	# The contact patch still supplies the full external moment. Link loads
+	# oppose part of the body roll/pitch, with no duplicate body torque.
+	link_load_n = spec.link_transfer(_patch_right_n.x + _patch_right_n.y,
+		_patch_right_n.z + _patch_right_n.w, _patch_forward_n.dot(Vector4.ONE),
+		maxf(0.0, height / maxi(1, hits)))
+	var bar_f := (prev_compression[0] - prev_compression[1]) * spec.anti_roll_front
+	var bar_r := (prev_compression[2] - prev_compression[3]) * spec.anti_roll_rear
+	var bias := link_load_n + Vector4(bar_f, -bar_f, bar_r, -bar_r)
+	for i in 4:
+		var hit := wheel_hits[i]
+		var tire := tires[i]
+		var rate := spec.tire_vertical_rate * tire.pressure_bar / tire.cold_pressure_bar
+		var comp := 0.0
+		if not hit.is_empty():
+			comp = spec.solve_stroke(i < 2, prev_compression[i], closure[i], rate, bias[i], delta)
+		_patch_right_n[i] = 0.0
+		_patch_forward_n[i] = 0.0
+		if hit.is_empty() or comp >= closure[i]:
+			# A ray can reach the road before the rebounding wheel does.
+			wheel_compression[i] = spec.solve_stroke(i < 2, prev_compression[i], 0.0, 0.0, bias[i], delta)
+			tire_deflection_m[i] = 0.0
 			wheel_hits[i] = {"grounded": false, "surface": "none"}
 			wheel_surfaces[i] = "none"
 			continue
-
 		grounded_count += 1
-		var dist := wp_world.distance_to(hit.position)
-		var comp := clampf((spec.rest_length + spec.wheel_radius) - dist, 0.0, spec.max_compression)
 		wheel_compression[i] = comp
+		tire_deflection_m[i] = closure[i] - comp
+		normal_loads[i] = tire_deflection_m[i] * rate
 
 		var collider: Object = hit.collider
 		var surf := "dirt"
@@ -559,20 +602,10 @@ func _apply_suspension_and_tires(delta: float) -> void:
 			"surface": surf,
 		}
 
-		var comp_vel := clampf((comp - prev_compression[i]) / delta, -3.5, 3.5)
-		# Include the bar before clamping. A tire cannot pull on the road.
-		normal_loads[i] = spec.suspension_force(i < 2, comp, comp_vel)
-
-	# Anti-roll bar force transfer between left/right on each axle
-	var arb_f := (wheel_compression[0] - wheel_compression[1]) * spec.anti_roll_front
-	normal_loads[0] = maxf(0.0, normal_loads[0] + arb_f)
-	normal_loads[1] = maxf(0.0, normal_loads[1] - arb_f)
-	var arb_r := (wheel_compression[2] - wheel_compression[3]) * spec.anti_roll_rear
-	normal_loads[2] = maxf(0.0, normal_loads[2] + arb_r)
-	normal_loads[3] = maxf(0.0, normal_loads[3] - arb_r)
-
 	wheels_grounded = grounded_count
-	if surf_counts["tarmac"] >= surf_counts["shoulder"] and surf_counts["tarmac"] >= surf_counts["dirt"] and surf_counts["tarmac"] > 0:
+	if grounded_count == 0:
+		primary_surface = "none"
+	elif surf_counts["tarmac"] >= surf_counts["shoulder"] and surf_counts["tarmac"] >= surf_counts["dirt"] and surf_counts["tarmac"] > 0:
 		primary_surface = "tarmac"
 	elif surf_counts["shoulder"] >= surf_counts["dirt"] and surf_counts["shoulder"] > 0:
 		primary_surface = "shoulder"
@@ -648,7 +681,10 @@ func _apply_suspension_and_tires(delta: float) -> void:
 			var slope := Vector2(forward.y, right.y) * load_n / maxf(normal.y, 0.5)
 			tire.force = (slope - local * 6500.0).limit_length(minf(tire.limits.x, tire.limits.y))
 			tire.omega = 0.0
-		apply_force(normal * load_n + forward * tire.force.x + right * tire.force.y, offset)
+		var patch := forward * tire.force.x + right * tire.force.y
+		_patch_right_n[i] = patch.dot(global_transform.basis.x)
+		_patch_forward_n[i] = -patch.dot(global_transform.basis.z)
+		apply_force(normal * load_n + patch, offset)
 		if not holding and absf(tire.aligning_mz_nm) > 0.01:
 			apply_torque(normal * tire.aligning_mz_nm)
 		wheel_spin_angle[i] -= tire.omega * delta

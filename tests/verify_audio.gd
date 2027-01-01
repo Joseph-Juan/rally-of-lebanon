@@ -457,6 +457,16 @@ func _run() -> void:
 	_check(muted_now and audio.get_volume_label() == "MUTED", "toggle_mute did not mute")
 	var unmuted_now: bool = audio.toggle_mute()
 	_check(not unmuted_now and audio.get_volume_label() == "70%", "toggle_mute did not restore 70%")
+	audio.cycle_volume_level() # 40%
+	audio.toggle_mute()
+	var prefs := "user://test_muted_%d.cfg" % OS.get_process_id()
+	audio._save_prefs(prefs)
+	var restarted := RallyAudio.new()
+	restarted.persist_prefs = false
+	restarted._load_prefs(prefs)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(prefs))
+	_check(restarted.muted and not restarted.toggle_mute() and restarted.get_volume_label() == "40%", "Muted restart lost 40% volume")
+	restarted.free()
 
 	if not failed:
 		print("=== AUDIO CHECKS PASSED ===")

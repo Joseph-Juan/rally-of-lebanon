@@ -3,14 +3,17 @@ extends Node
 
 ## Built-in 1-click Cloud Updater for Rally of Lebanon:
 ##   - Checks GitHub Contents API for the latest version.json (no stale CDN cache)
-##   - Downloads main.zip directly from codeload.github.com
-##   - Extracts updated files cleanly over res:// using Godot 4.8's built-in ZIPReader
+##   - Checks the Git tree and downloads only changed files, with a full ZIP fallback
+##   - Validates files before installation and writes version.json last
 ##   - Closes cleanly when run inside Godot Editor, or re-imports & auto-relaunches when run via Play_Rally_Of_Lebanon.bat
 
 signal status_changed(state_text: String, update_available: bool)
 signal toast_requested(msg: String)
 
 const VERSION_API_URL := "https://api.github.com/repos/Joseph-Juan/rally-of-lebanon/contents/version.json?ref=main"
+const TREE_URL := "https://api.github.com/repos/Joseph-Juan/rally-of-lebanon/git/trees/main?recursive=1"
+const BLOB_URL := "https://api.github.com/repos/Joseph-Juan/rally-of-lebanon/git/blobs/"
+const RAW_URL := "https://raw.githubusercontent.com/Joseph-Juan/rally-of-lebanon/"
 const ZIP_DOWNLOAD_URL := "https://codeload.github.com/Joseph-Juan/rally-of-lebanon/zip/refs/heads/main"
 const TEMP_ZIP_PATH := "user://rally_cloud_update.zip"
 
@@ -24,7 +27,8 @@ var is_busy: bool = false
 var button_label: String = "Check for Cloud Updates"
 
 var _ver_req: HTTPRequest
-var _zip_req: HTTPRequest
+var _download: HTTPRequest
+var _retry_version := false
 var _silent_check: bool = true
 var _auto_install_if_found: bool = false
 
@@ -34,16 +38,14 @@ func _ready() -> void:
 
 	_ver_req = HTTPRequest.new()
 	_ver_req.name = "VersionRequest"
-	_ver_req.timeout = 12.0
+	_ver_req.timeout = 30.0
 	add_child(_ver_req)
 	_ver_req.request_completed.connect(_on_version_response)
 
-	_zip_req = HTTPRequest.new()
-	_zip_req.name = "ZipDownloadRequest"
-	_zip_req.download_file = TEMP_ZIP_PATH
-	_zip_req.timeout = 180.0
-	add_child(_zip_req)
-	_zip_req.request_completed.connect(_on_zip_response)
+	_download = HTTPRequest.new()
+	_download.name = "UpdateDownload"
+	_download.use_threads = true
+	add_child(_download)
 
 	# Skip live network call in headless CI/automated verification runs
 	if DisplayServer.get_name() != "headless":
@@ -67,6 +69,7 @@ func check_for_updates(silent: bool = false) -> void:
 	if is_busy:
 		return
 	_silent_check = silent
+	_retry_version = false
 	is_busy = true
 	if not silent:
 		button_label = "Checking for Updates..."
@@ -102,34 +105,140 @@ func download_and_install_update() -> void:
 	if is_busy:
 		return
 	is_busy = true
-	button_label = "Downloading Update..."
-	status_changed.emit(button_label, update_available)
-	toast_requested.emit("Downloading latest Rally of Lebanon update...")
-
-	if FileAccess.file_exists(TEMP_ZIP_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEMP_ZIP_PATH))
-
-	var headers := PackedStringArray([
-		"User-Agent: RallyOfLebanonGame/1.0",
-	])
-	var err := _zip_req.request(ZIP_DOWNLOAD_URL, headers)
-	if err != OK:
+	_progress("Checking update files...")
+	var dest := ProjectSettings.globalize_path("res://")
+	var res := await _download_changes(dest)
+	if res.has("error"):
 		is_busy = false
-		button_label = "Retry Cloud Update (%s)" % (remote_version if remote_version != "" else "latest")
-		status_changed.emit(button_label, update_available)
-		toast_requested.emit("Update download failed to start (err %d)" % err)
+		update_available = false # Retry checks the manifest again if main moved.
+		button_label = "Retry • " + str(res.error).left(38)
+		status_changed.emit(button_label, false)
+		toast_requested.emit("Update failed: " + str(res.error))
+		return
+	_finish_install(dest, int(res.files_written))
+
+
+func _progress(label: String) -> void:
+	button_label = label
+	status_changed.emit(label, true)
+
+
+static func _failure(result: int, code: int) -> String:
+	if code >= 400:
+		return "GitHub HTTP %d" % code
+	match result:
+		HTTPRequest.RESULT_TIMEOUT: return "Connection timed out"
+		HTTPRequest.RESULT_CANT_RESOLVE: return "Cannot find GitHub"
+		HTTPRequest.RESULT_CANT_CONNECT: return "Cannot connect to GitHub"
+		HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR: return "Secure connection failed"
+		HTTPRequest.RESULT_DOWNLOAD_FILE_CANT_OPEN, HTTPRequest.RESULT_DOWNLOAD_FILE_WRITE_ERROR:
+			return "Cannot save download"
+	return "Transfer interrupted (result %d)" % result
+
+
+func _fetch(url: String, archive := false) -> Dictionary:
+	_download.download_file = TEMP_ZIP_PATH if archive else ""
+	_download.timeout = 600.0 if archive else 60.0
+	var headers := PackedStringArray(["User-Agent: RallyOfLebanonGame/1.0"])
+	if url.begins_with(BLOB_URL):
+		headers.append("Accept: application/vnd.github.raw+json")
+	var err := _download.request(url, headers)
+	if err != OK:
+		return {"error": error_string(err)}
+	var response: Array = await _download.request_completed
+	if response[0] != HTTPRequest.RESULT_SUCCESS or response[1] != 200:
+		return {"error": _failure(response[0], response[1])}
+	return {"body": response[3]}
+
+
+# GitHub's tree records the Git object ID of each file, including its blob header.
+static func _blob_id(data: PackedByteArray) -> String:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA1)
+	var header := ("blob %d" % data.size()).to_ascii_buffer()
+	header.append(0)
+	ctx.update(header)
+	if not data.is_empty():
+		ctx.update(data)
+	return ctx.finish().hex_encode()
+
+
+static func _safe_path(path: String) -> bool:
+	if path.contains("\\") or path.contains(":"):
+		return false
+	for part in path.split("/"):
+		if part.is_empty() or part.ends_with(".") or part.ends_with(" ") or part.to_lower() in [".git", ".godot"]:
+			return false
+	return true
+
+
+func _download_changes(dest: String) -> Dictionary:
+	var index := await _fetch(TREE_URL)
+	var tree = JSON.parse_string(index.body.get_string_from_utf8()) if index.has("body") else null
+	if not tree is Dictionary or tree.get("truncated", true) or not tree.get("tree") is Array:
+		return await _full_archive(dest)
+	var revision := str(tree.get("sha", ""))
+	if revision.length() != 40 or not revision.is_valid_hex_number():
+		return {"error": "Invalid revision"}
+	var changes := {}
+	var has_project := false
+	for entry in tree.tree:
+		if entry.get("type") != "blob":
+			continue
+		var path := str(entry.get("path", ""))
+		var sha := str(entry.get("sha", ""))
+		if not _safe_path(path) or sha.length() != 40 or not sha.is_valid_hex_number():
+			return {"error": "Invalid update file"}
+		has_project = has_project or path == "project.godot"
+		var local := dest.path_join(path)
+		if FileAccess.file_exists(local) and _blob_id(FileAccess.get_file_as_bytes(local)) == sha:
+			continue
+		changes[path] = sha
+	if not has_project or not changes.has("version.json"):
+		return {"error": "Release changed. Check again."}
+
+	var staged := {}
+	for path: String in changes:
+		var sha: String = changes[path]
+		_progress("Downloading %d / %d files" % [staged.size() + 1, changes.size()])
+		var file := await _fetch(RAW_URL + revision + "/" + path.uri_encode().replace("%2F", "/"))
+		if file.has("error") or _blob_id(file.body) != sha:
+			_progress("Retrying file %d / %d" % [staged.size() + 1, changes.size()])
+			file = await _fetch(BLOB_URL + sha)
+		if file.has("error"):
+			return file
+		if _blob_id(file.body) != sha:
+			return {"error": "File verification failed"}
+		staged[path] = file.body
+	_progress("Installing " + remote_version)
+	return _install_files(staged, dest, remote_build, remote_version)
+
+
+func _full_archive(dest: String) -> Dictionary:
+	_progress("Downloading full update...")
+	var zip := ProjectSettings.globalize_path(TEMP_ZIP_PATH)
+	var result := await _fetch(ZIP_DOWNLOAD_URL, true)
+	if not result.has("error"):
+		result = extract_zip_to_dir(zip, dest, remote_build, remote_version)
+	if FileAccess.file_exists(zip):
+		DirAccess.remove_absolute(zip)
+	return result
 
 
 func _on_version_response(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if not _retry_version and (result != HTTPRequest.RESULT_SUCCESS or response_code != 200):
+		_retry_version = true
+		if _ver_req.request(RAW_URL + "main/version.json") == OK:
+			return
 	is_busy = false
 	var should_auto_install := _auto_install_if_found
 	_auto_install_if_found = false
 
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
-		button_label = "Check for Cloud Updates"
+		button_label = "Check for Cloud Updates" if _silent_check else "Retry • " + _failure(result, response_code)
 		status_changed.emit(button_label, update_available)
 		if not _silent_check:
-			toast_requested.emit("Could not reach GitHub (HTTP %d)" % response_code)
+			toast_requested.emit("Update check failed: " + _failure(result, response_code))
 		return
 
 	var parsed = JSON.parse_string(body.get_string_from_utf8())
@@ -160,34 +269,8 @@ func _on_version_response(result: int, response_code: int, _headers: PackedStrin
 			toast_requested.emit("Game is up to date (%s)" % local_version)
 
 
-func _on_zip_response(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
-	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
-		is_busy = false
-		button_label = "Retry Cloud Update (%s)" % (remote_version if remote_version != "" else "latest")
-		status_changed.emit(button_label, update_available)
-		toast_requested.emit("Update download failed (HTTP %d)" % response_code)
-		return
-
-	button_label = "Installing Update..."
-	status_changed.emit(button_label, true)
-	toast_requested.emit("Installing %s..." % (remote_version if remote_version != "" else "update"))
-
-	var dest_dir := ProjectSettings.globalize_path("res://")
-	var zip_abs := ProjectSettings.globalize_path(TEMP_ZIP_PATH)
-	var res := extract_zip_to_dir(zip_abs, dest_dir)
-
-	if FileAccess.file_exists(TEMP_ZIP_PATH):
-		DirAccess.remove_absolute(zip_abs)
-
-	if not bool(res.get("ok", false)):
-		is_busy = false
-		button_label = "Install Failed — Retry"
-		status_changed.emit(button_label, true)
-		toast_requested.emit("Update install failed: %s" % str(res.get("error", "unknown")))
-		return
-
-	var ver_lbl := remote_version if remote_version != "" else "latest"
-	var files_n := int(res.get("files_written", 0))
+func _finish_install(dest_dir: String, files_n: int) -> void:
+	var ver_lbl := remote_version
 	update_available = false
 	local_build = maxi(local_build, remote_build)
 	if remote_version != "":
@@ -220,46 +303,84 @@ static func _is_launched_from_editor() -> bool:
 
 ## Safely extract a GitHub archive ZIP (stripping top-level "<repo>-<branch>/" prefix)
 ## into dest_dir while ignoring unsafe paths, .git/, and .godot/.
-static func extract_zip_to_dir(zip_path: String, dest_dir: String) -> Dictionary:
+static func extract_zip_to_dir(zip_path: String, dest_dir: String, build := 0, version := "") -> Dictionary:
 	var reader := ZIPReader.new()
-	var err := reader.open(zip_path)
-	if err != OK:
-		return {"ok": false, "error": "ZIPReader open error %d" % err}
-
-	var base := dest_dir.simplify_path()
-	if not base.ends_with("/"):
-		base += "/"
-
-	var files := reader.get_files()
-	var written := 0
-	for entry in files:
-		if entry.ends_with("/"):
+	if reader.open(zip_path) != OK:
+		return {"error": "Cannot open update ZIP"}
+	var staged := {}
+	const PREFIX := "rally-of-lebanon-main/"
+	for entry in reader.get_files():
+		if entry.ends_with("/") or not entry.begins_with(PREFIX):
 			continue
-		var slash := entry.find("/")
-		if slash == -1:
-			continue
-		var rel := entry.substr(slash + 1)
-		if rel == "" or rel.contains("..") or rel.begins_with("/") or rel.begins_with("\\"):
-			continue
-		if rel.begins_with(".git/") or rel.begins_with(".godot/"):
-			continue
-
-		var out_path := base + rel
-		var parent_dir := out_path.get_base_dir()
-		if not DirAccess.dir_exists_absolute(parent_dir):
-			var mk_err := DirAccess.make_dir_recursive_absolute(parent_dir)
-			if mk_err != OK and not DirAccess.dir_exists_absolute(parent_dir):
+		var rel := entry.trim_prefix(PREFIX)
+		if _safe_path(rel):
+			var data := reader.read_file(entry)
+			if build > 0 and data.is_empty():
 				reader.close()
-				return {"ok": false, "error": "mkdir failed for %s (%d)" % [parent_dir, mk_err]}
-
-		var data := reader.read_file(entry)
-		var out_f := FileAccess.open(out_path, FileAccess.WRITE)
-		if out_f == null:
-			reader.close()
-			return {"ok": false, "error": "write failed for %s" % out_path}
-		out_f.store_buffer(data)
-		out_f.close()
-		written += 1
-
+				return {"error": "Empty file in update ZIP"}
+			staged[rel] = data
 	reader.close()
-	return {"ok": true, "files_written": written}
+	if build > 0 and (not staged.has("project.godot") or staged["project.godot"].is_empty()):
+		return {"error": "Incomplete update ZIP"}
+	return _install_files(staged, dest_dir, build, version)
+
+
+static func _install_files(files: Dictionary, dest: String, build: int, version: String) -> Dictionary:
+	var paths := files.keys()
+	if build > 0:
+		var manifest: PackedByteArray = files.get("version.json", PackedByteArray())
+		var info = JSON.parse_string(manifest.get_string_from_utf8())
+		if not info is Dictionary or int(info.get("build", 0)) != build or info.get("version") != version:
+			return {"error": "Release changed. Check again."}
+		paths.erase("version.json")
+		paths.append("version.json")
+
+	# Prepare every file beside its target before replacing anything. Roll back
+	# earlier renames if Windows holds a file open during the swap.
+	var pending: Array[String] = []
+	var suffix := ".update-%d" % OS.get_process_id()
+	var failure := ""
+	for rel: String in paths:
+		var target := dest.path_join(rel)
+		var parent := target.get_base_dir()
+		if not DirAccess.dir_exists_absolute(parent) and DirAccess.make_dir_recursive_absolute(parent) != OK:
+			failure = "Cannot create " + rel.get_base_dir()
+			break
+		var f := FileAccess.open(target + suffix, FileAccess.WRITE)
+		if f == null:
+			failure = "Cannot stage " + rel
+			break
+		pending.append(target)
+		var saved := f.store_buffer(files[rel])
+		f.close()
+		if not saved or FileAccess.get_file_as_bytes(target + suffix) != files[rel]:
+			failure = "Cannot save " + rel
+			break
+
+	var installed: Array[String] = []
+	var backups: Array[String] = []
+	if failure.is_empty():
+		for target in pending:
+			if FileAccess.file_exists(target):
+				if DirAccess.rename_absolute(target, target + suffix + ".bak") != OK:
+					failure = "File in use: " + target.get_file()
+					break
+				backups.append(target)
+			if DirAccess.rename_absolute(target + suffix, target) != OK:
+				failure = "Cannot replace " + target.get_file()
+				break
+			installed.append(target)
+
+	if not failure.is_empty():
+		for target in installed:
+			DirAccess.remove_absolute(target)
+		for target in backups:
+			if DirAccess.rename_absolute(target + suffix + ".bak", target) != OK:
+				push_error("Could not restore " + target)
+		for target in pending:
+			if FileAccess.file_exists(target + suffix):
+				DirAccess.remove_absolute(target + suffix)
+		return {"error": failure}
+	for target in backups:
+		DirAccess.remove_absolute(target + suffix + ".bak")
+	return {"ok": true, "files_written": installed.size()}

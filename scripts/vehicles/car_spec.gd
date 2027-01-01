@@ -73,6 +73,24 @@ const CAR_COUNT := 3
 @export var pacejka_c: float = 1.45
 @export var pacejka_e: float = -0.35
 
+# Carcass & load sensitivity
+@export var tire_load_sensitivity: float = 0.135
+@export var tire_relaxation_lat_m: float = 0.44
+@export var tire_relaxation_lon_m: float = 0.15
+@export var pneumatic_trail_m: float = 0.020
+
+# Four-wheel alignment (negative camber = top tilted inward; positive toe = toe-in)
+@export var camber_front_deg: float = -1.5
+@export var camber_rear_deg: float = -1.0
+@export var camber_gain_deg_per_m: float = 6.5
+@export var camber_stiffness_ratio: float = 0.09
+@export var toe_front_deg: float = -0.06
+@export var toe_rear_deg: float = 0.08
+
+# Cold inflation pressures (gauge bar at 20.0 C)
+@export var cold_pressure_front_bar: float = 2.05
+@export var cold_pressure_rear_bar: float = 1.95
+
 # Steering
 @export var max_steer_low_deg: float = 33.0
 @export var max_steer_high_deg: float = 7.5
@@ -151,6 +169,12 @@ static func create_for_index(index: int) -> CarSpec:
 		car.anti_roll_rear = 10000.0
 		car.brake_force_front = 9700.0
 		car.brake_force_rear = 3300.0
+		car.camber_front_deg = -1.6
+		car.camber_rear_deg = -0.8
+		car.toe_front_deg = -0.08
+		car.toe_rear_deg = 0.06
+		car.cold_pressure_front_bar = 2.05
+		car.cold_pressure_rear_bar = 1.88
 	elif index == 2:
 		car.display_name = "Rally Coupe 2.4"
 		car.short_name = "COUPE 2.4"
@@ -171,6 +195,12 @@ static func create_for_index(index: int) -> CarSpec:
 		car.anti_roll_rear = 11000.0
 		car.brake_force_front = 9400.0
 		car.brake_force_rear = 4700.0
+		car.camber_front_deg = -1.5
+		car.camber_rear_deg = -0.7
+		car.toe_front_deg = -0.06
+		car.toe_rear_deg = 0.0
+		car.cold_pressure_front_bar = 1.95
+		car.cold_pressure_rear_bar = 2.00
 	return car
 
 static func create_evo8_spec() -> CarSpec:

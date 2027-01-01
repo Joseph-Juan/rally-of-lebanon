@@ -5,11 +5,19 @@
 ## Current Status
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
-- **Last Updated** 2027-01-01 by Antigravity
-- **Playable release on main** `v0.19`, build 23, `1306f85` merged as `895744a`
-- **Active WIP** None. Retained `wip/v0.19-audio-overhaul`.
+- **Last Updated** 2027-01-02 by Codex
+- **Playable release on main** `v0.19.1`, build 24, `ea51206` merged as `25454ee`
+- **Active WIP** None. Retained `wip/v0.19.1-updater` and `wip/v0.19-audio-overhaul`.
 
-## Current priority — v0.19 player feedback
+## Current priority — confirm the next cloud update and listen to v0.19 audio
+
+- The player installed v0.19 during testing. I backed up the unchanged v0.19 updater in the work checkout under `.godot/backup19-cloud_updater.gd` and installed only the new updater script in the launcher copy. The running session still uses the old script. Close and reopen via `Play_Rally_Of_Lebanon.bat`, then use **Start / Esc → Install Cloud Update** for build 24. No controller or driving changes.
+- The player's log showed four HTTP chunk errors. I also reproduced the old Godot timeout after 180 seconds and 6,067,653 bytes with response code 0. CloudUpdater now compares GitHub's recursive main tree with local files, checks Git blob IDs, retries via the blob API, displays progress, and stages replacements with rollback and version.json last. The full ZIP remains available if the tree cannot be fetched. If GitHub reports different builds during publication, a retry rechecks the version.
+- Kept the v0.19 audio model. Fixed a muted restart forgetting the previous volume. The audio test now covers restoring 40% after a muted restart.
+- Windows Godot 4.8 passed editor import, verify_simulation, verify_audio, new offline verify_updater, and the rendered benchmark. The player's other game instance was running and restarted during the benchmark, so repeat under isolated conditions before drawing frame-time conclusions. No listening test. Antigravity CLI sign-in unavailable during this review.
+- Live Godot tests used isolated launcher copies with the repaired updater, the actual menu action, and automatic relaunch suppressed. Upgrades from v0.18 (17 files) and v0.19 (8 files) matched all tracked files at `25454ee`. A stale manifest on the first attempt safely left build 22 untouched. Also verified extraction of all 173 files from GitHub's v0.19 ZIP. Future handoff edits may add one changed file.
+
+## Previous release — v0.19 audio
 
 - Released through **Start / Esc → Install Cloud Update** (`version.json` build `23`). See [ROADMAP.md](ROADMAP.md#v019--data-driven-vehicle-audio-architecture-stick-slip-tire-squeal-and-surface-synthesis) for research references, architecture details, and spectral measurements.
 - **What changed:**

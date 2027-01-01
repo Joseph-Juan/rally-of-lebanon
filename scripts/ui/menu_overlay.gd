@@ -568,8 +568,8 @@ func _build_ui() -> void:
 		gm.toggle_tire_wear()
 		_refresh_info()
 	)
-	_btn_vib = _add_btn(vb, "Controller Vibration: ON", func():
-		gm.toggle_vibration()
+	_btn_vib = _add_btn(vb, "Controller Vibration  •  MEDIUM  ›", func():
+		gm.cycle_vibration_level()
 		_refresh_info()
 	)
 	_add_btn(vb, "Toggle Audio Mute (V)", func():
@@ -647,7 +647,7 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.17"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.18"
 	if _lbl_title:
 		var location := "CEDAR FIELD" if gm.mode == GameManager.Mode.AIRFIELD else "ZANE"
 		_lbl_title.text = "RALLY OF LEBANON — %s (%s)" % [location, ver]
@@ -684,4 +684,4 @@ func _refresh_info() -> void:
 	if _btn_layout and gm.gamepad:
 		_btn_layout.text = "Layout  •  %s" % gm.gamepad.get_layout_name().replace("Your Layout (L-Stick Steer / R-Stick Camera / R2 Gas / L2 Brake)", "Left steer / Right camera / R2 gas / L2 brake")
 	if _btn_vib and gm.gamepad:
-		_btn_vib.text = "Controller Vibration: %s" % ("ON" if gm.gamepad.vibration_enabled else "OFF")
+		_btn_vib.text = "Controller Vibration  •  %s  ›" % gm.gamepad.get_vibration_label()

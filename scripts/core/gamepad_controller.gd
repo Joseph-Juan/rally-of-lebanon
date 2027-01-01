@@ -66,8 +66,14 @@ const ANALOG_KEYS: Array[String] = [
 	"rstick_left", "rstick_right", "rstick_up", "rstick_down",
 ]
 
+enum VibLevel { OFF = 0, LOW = 1, MEDIUM = 2, HIGH = 3 }
+const VIB_NAMES: Array[String] = ["OFF", "LOW", "MEDIUM", "HIGH"]
+const VIB_SCALES: Array[float] = [0.0, 0.38, 0.65, 1.0]
+
 var layout: Layout = Layout.YOUR_LAYOUT
 var vibration_enabled: bool = true
+var vibration_level: int = VibLevel.MEDIUM
+var _last_nonzero_vib: int = VibLevel.MEDIUM
 var steer_deadzone: float = 0.10
 var camera_deadzone: float = 0.15
 
@@ -331,11 +337,31 @@ func get_layout_name() -> String:
 
 
 func toggle_vibration() -> bool:
-	vibration_enabled = not vibration_enabled
-	if not vibration_enabled:
+	if vibration_enabled:
+		_last_nonzero_vib = maxi(vibration_level, VibLevel.LOW)
+		vibration_level = VibLevel.OFF
+		vibration_enabled = false
 		stop_vibration()
+	else:
+		vibration_level = maxi(_last_nonzero_vib, VibLevel.LOW)
+		vibration_enabled = true
 	_save_prefs()
 	return vibration_enabled
+
+
+func cycle_vibration_level() -> String:
+	vibration_level = (vibration_level + 1) % VIB_NAMES.size()
+	vibration_enabled = vibration_level > VibLevel.OFF
+	if vibration_enabled:
+		_last_nonzero_vib = vibration_level
+	else:
+		stop_vibration()
+	_save_prefs()
+	return get_vibration_label()
+
+
+func get_vibration_label() -> String:
+	return VIB_NAMES[clampi(vibration_level, 0, VIB_NAMES.size() - 1)]
 
 
 func is_connected_pad() -> bool:
@@ -747,16 +773,24 @@ func read_drive_inputs() -> Dictionary:
 
 
 func update_vibration(vehicle: RallyVehicle, paused: bool) -> void:
-	if paused or not vibration_enabled or active_device < 0 or Input.get_connected_joypads().is_empty():
+	var level_scale: float = VIB_SCALES[clampi(vibration_level, 0, VIB_SCALES.size() - 1)]
+	if paused or not vibration_enabled or level_scale <= 0.0 or active_device < 0 or Input.get_connected_joypads().is_empty():
 		stop_vibration()
 		return
 	if vehicle == null or vehicle.frozen_for_countdown:
 		stop_vibration()
 		return
 
-	var cue := vibration_levels(vehicle)
-	if cue.x > 0.04 or cue.y > 0.04:
-		Input.start_joy_vibration(active_device, cue.x, cue.y, 0.12)
+	var cue := vibration_levels(vehicle) * level_scale
+	var weak_cmd: float = cue.x
+	var strong_cmd: float = cue.y
+	# DualShock 3 small motor is binary ON/OFF; use 14 Hz PWM duty gating for soft cues.
+	if weak_cmd >= 0.075 and weak_cmd < 0.55:
+		var duty: float = clampf((weak_cmd - 0.06) / 0.52, 0.18, 0.85)
+		if fmod(float(Time.get_ticks_msec()) / 72.0, 1.0) >= duty:
+			weak_cmd = 0.0
+	if weak_cmd > 0.075 or strong_cmd > 0.075:
+		Input.start_joy_vibration(active_device, weak_cmd if weak_cmd > 0.075 else 0.0, strong_cmd if strong_cmd > 0.075 else 0.0, 0.12)
 		_is_vibrating = true
 	else:
 		stop_vibration()
@@ -765,20 +799,24 @@ func update_vibration(vehicle: RallyVehicle, paused: bool) -> void:
 static func vibration_levels(vehicle: RallyVehicle) -> Vector2:
 	# The small motor buzzes for front scrub, the large one rumbles for
 	# rear slip. Valve releases give a short extra pulse on both motors.
-	var weak := 0.48 * vehicle.axle_scrub.x + 0.28 * vehicle.abs_pulse
-	var strong := 0.47 * vehicle.axle_scrub.y + 0.15 * vehicle.abs_pulse
-	if vehicle.speed_kmh > 10.0 and vehicle.wheels_grounded > 0:
+	var weak: float = 0.24 * pow(vehicle.axle_scrub.x, 1.3) + 0.18 * vehicle.abs_pulse
+	var strong: float = 0.25 * pow(vehicle.axle_scrub.y, 1.3) + 0.10 * vehicle.abs_pulse
+	if vehicle.speed_kmh > 22.0 and vehicle.wheels_grounded > 0:
+		var surf_t: float = smoothstep(22.0, 110.0, vehicle.speed_kmh)
 		if vehicle.primary_surface == "shoulder":
-			weak = maxf(weak, 0.28)
+			weak = maxf(weak, 0.08 * surf_t)
 		elif vehicle.primary_surface == "dirt":
-			weak = maxf(weak, 0.24)
-			strong = maxf(strong, 0.42)
+			weak = maxf(weak, 0.07 * surf_t)
+			strong = maxf(strong, 0.14 * surf_t)
 
-	if absf(vehicle.longitudinal_g) > 1.8 or absf(vehicle.lateral_g) > 1.8:
-		strong = maxf(strong, 0.75)
+	if absf(vehicle.vertical_g) > 0.85:
+		strong = maxf(strong, 0.32 * smoothstep(0.85, 1.80, absf(vehicle.vertical_g)))
+
+	if absf(vehicle.longitudinal_g) > 2.1 or absf(vehicle.lateral_g) > 2.1:
+		strong = maxf(strong, 0.55)
 
 	if vehicle.backfire_timer > 0.0:
-		strong = maxf(strong, 0.35)
+		strong = maxf(strong, 0.09)
 
 	return Vector2(weak, strong).clamp(Vector2.ZERO, Vector2.ONE)
 
@@ -816,6 +854,7 @@ func _save_prefs() -> void:
 		"v": PREFS_FORMAT_VERSION,
 		"layout": int(layout),
 		"vibration_enabled": vibration_enabled,
+		"vibration_level": vibration_level,
 		"guo_hua_l2_half": pressure.midpoint.x,
 		"guo_hua_r2_half": pressure.midpoint.y,
 	}))
@@ -833,6 +872,13 @@ func _load_prefs() -> void:
 	if typeof(parsed) == TYPE_DICTIONARY:
 		var d: Dictionary = parsed as Dictionary
 		vibration_enabled = bool(d.get("vibration_enabled", true))
+		if d.has("vibration_level"):
+			vibration_level = clampi(int(d.get("vibration_level", VibLevel.MEDIUM)), VibLevel.OFF, VibLevel.HIGH)
+			vibration_enabled = vibration_level > VibLevel.OFF
+		else:
+			vibration_level = VibLevel.MEDIUM if vibration_enabled else VibLevel.OFF
+		if vibration_enabled:
+			_last_nonzero_vib = vibration_level
 		pressure.midpoint.x = clampf(float(d.get("guo_hua_l2_half", 0.5)), 0.08, 0.92)
 		pressure.midpoint.y = clampf(float(d.get("guo_hua_r2_half", 0.5)), 0.08, 0.92)
 		# Layout prefs from older versions are ignored so "Your Layout" becomes the default

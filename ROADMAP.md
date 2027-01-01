@@ -338,6 +338,45 @@ Make this the last focused driving pass before the first graphics milestone, sub
 2. Check that tire sound and vibration let the player tell front push from rear breakaway. Preserve the approved trigger range, vibration and camera orbit. Adjust cues only where needed.
 3. Repeat the bump, turn, recovery, SS1 and frame-time checks. If the cars remain predictable on the player's controller, start v0.18 with the short Zan village junction and pine bend described in section 4. Keep longer-term investigations such as clutch heat and wheel hop separate from the first visual pass.
 
+### v0.18 — Stop-rock dynamics, 3-ray circular wheel contact, left-foot braking and gentler PS3 vibration
+
+Following player review of `v0.17`, the driving feel was approved with four targeted refinements before moving past physics: subtle chassis rock-and-settle when stopping (both straight forward braking and broadside sideways slides), smoother round-wheel contact over sharp curbs and ridges, left-foot braking boost/coupling retention, and gentler Sony PS3 DualShock 3 vibration without constant buzzing on mild corners.
+
+#### Changes and model limits
+
+1. **Force-continuous 2D stop-rock (`RallyTire.apply_stop_anchor`):** Replaced the pure viscous low-speed hold dashpot with a friction-ellipse-clamped 2D contact-patch sidewall/bushing spring-damper (`stop_stiffness_lon/lat`, `stop_damping_lon/lat`) scaled by hot inflation pressure. Pre-loading the locked patch displacement as `(slope_n - force - c * local_vel) / k` eliminates the force jump at low-speed lockup so cars rebound cleanly past level and settle on both pitch (hard braking to `0 km/h`) and roll (braked or unbraked sideways slides to `0 km/h`). During initial spawn settling (`_settling > 0.0`), the anchor stays zeroed with a clamped viscous hold so all three cars land cleanly on static axle weights. Rebound/bump dampers sit near `v0.17` values (`5200/5850` Evo, `4100/5000` Hatch, `5050/5550` Coupe).
+2. **3-ray circular tread-arc contact (`RallyVehicle` Pass 1):** Each moving wheel (`speed_mps > 0.25`) queries center (`0°`), leading (`+16°`), and trailing (`-16°`) rays in its steered rolling plane, subtracting the circular arc rise `free_r * (1 - cos α)` from the outer rays so flat roads keep `0.00 mm` closure parity while sharp curbs and ridges engage smoothly ahead of bottom-dead-center. Still uses a massless vertical hub without full pneumatic enveloping.
+3. **Left-foot braking (`RallyVehicle._lfb_overlap`):** During intentional moderate `L2 + R2` overlap at speed (`> 3.5 m/s`, `throttle > 0.15`, `brake 0.05..0.75`), AWD preserves up to `35%` center coupling and TC adds `+0.045` slip allowance so turbo boost stays alive and weight loads the nose. Zero-throttle pure braking and launch hold are unchanged.
+4. **Sony PS3 DualShock 3 vibration recalibration & 4-level menu preset (`GamepadController`):** Tightened `RallyTire.scrub_intensity()` onset (`80%` combined force demand and `0.95 m/s` slip power per unit load), softened vibration curves, added 14 Hz (`72 ms`) PWM duty-cycle pulsing for the DS3's binary ON/OFF small motor, and added a saved `Controller Vibration  •  OFF / LOW / MEDIUM / HIGH  ›` selector in `Start / Esc` (default `MEDIUM = 0.65×`). `toggle_vibration()` remains backward-compatible.
+
+#### Linux Godot 4.8 headless measurements (120 Hz, build 22)
+
+| Measurement | v0.18 |
+| --- | ---: |
+| Evo 0–60 mph (TC on) / 60–0 mph | 4.55 s / 33.63 m |
+| Evo best 3 s lateral acceleration (TC on) | 0.961 g |
+| Evo 1/4 mile (TC off) | 13.169 s at 105.99 mph |
+| Adaptive slalom / double lane change | 89.51 / 79.07 km/h |
+| Turn 1 delayed cue max error (AWD / FWD / RWD) | 2.54 / 3.04 / 1.98 m |
+| Bump lane 29.2 km/h (flat / bumps peak, unloaded ticks, recovery) | 0.000 / 0.452 g, 64 ticks, 52 ticks |
+| Bump lane 57.9 km/h (flat / bumps peak, unloaded ticks, recovery) | 0.007 / 0.471 g, 70 ticks, 43 ticks |
+| Brake stop-rock (dive → nose-up overshoot → settled) | 1.94° → 0.44° → 0.015° (0.00 km/h) |
+| Sideways braked stop-rock (roll → opposite overshoot → settled) | 2.90° → 0.80° → 0.007° (0.01 km/h) |
+| Sideways unbraked stop-rock (roll → opposite overshoot → settled) | 2.90° → 0.78° → 0.006° (0.01 km/h) |
+| 3-ray tread arc curb climb (45 mm curb) | 0.063 m early (+32.7 mm closure) |
+| LFB boost / center coupling (brake-only vs `55%` gas + `28%` brake) | 0.00 bar / 0.0 Nm vs 0.89 bar / 68.3 Nm |
+| Tarmac 100–0 m (AWD / FWD / RWD) | 35.99 / 36.16 / 35.30 m |
+| Dirt 100–0 m (AWD / FWD / RWD) | 75.47 / 75.04 / 73.49 m |
+
+#### Agreed Post-Physics Milestone Order (v0.19+)
+
+| Milestone | Focus | Key Deliverables |
+| --- | --- | --- |
+| `v0.19` | **Audio Overhaul** | Replace flat white-noise "rustling" tire sound with resonant stick-slip scrub/squeal, distinct tarmac/shoulder/dirt surface layers, and richer engine/turbo/exhaust synthesis. |
+| `v0.20` | **Optimization & Smoothness (before graphics)** | CPU physics/raycast budget, particle/allocation cleanup, draw-call/shadow/frame-pacing tuning so the game runs smoothly and fast prior to visual upgrades. |
+| `v0.21+` | **Lebanese Walls, Props & Textures** | Dry-stone retaining walls, concrete barriers, weathered asphalt/dirt materials, and roadside village props. |
+| Final Phase | **New Realistic Lebanese Map** | Built after physics, audio, and performance optimization are signed off. |
+
 ## Development practice
 
 - Keep one release owner. Give small audits and independent test or UI tasks to lighter agents. Read the latest handoff, work on a branch, review the diff and finish with a pushed handoff. Keep the player on the one-click updater.

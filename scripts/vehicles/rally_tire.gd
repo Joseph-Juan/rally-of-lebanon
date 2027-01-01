@@ -32,6 +32,7 @@ var wear: float = 0.0
 var wear_enabled := true
 var camber_rad: float = 0.0
 var aligning_mz_nm: float = 0.0
+var anchor_u := Vector2.ZERO
 
 
 func current_pressure_bar() -> float:
@@ -196,6 +197,7 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 		slip_ratio = 0.0
 		slip_angle = 0.0
 		aligning_mz_nm = 0.0
+		anchor_u = Vector2.ZERO
 		omega = move_toward(omega + dt * torque / spec.wheel_inertia, 0.0, dt * (brake + 0.4) / spec.wheel_inertia)
 		return
 
@@ -258,6 +260,55 @@ func step(spec: CarSpec, dt: float, velocity: Vector2, load: float, mu: float,
 	exchange_heat(dt, slip_power_w, rolling_nm * absf(omega), velocity.x, air_c, road_c)
 
 
+func apply_stop_anchor(spec: CarSpec, dt: float, local_vel: Vector2, slope_n: Vector2, lock_lon: bool, lock_lat: bool, spawn_settling: bool = false) -> void:
+	if load_n <= 0.0 or limits.x <= 0.0 or limits.y <= 0.0:
+		anchor_u = Vector2.ZERO
+		return
+	if spawn_settling:
+		anchor_u = Vector2.ZERO
+		if not lock_lon and not lock_lat:
+			return
+		var hold := slope_n - local_vel * 6500.0
+		var h_mag: float = Vector2(hold.x / limits.x, hold.y / limits.y).length()
+		force = hold / h_mag if h_mag > 1.0 else hold
+		if lock_lon:
+			omega = 0.0
+		return
+	var p_stiff: float = pressure_stiffness_factor()
+	var kx: float = spec.stop_stiffness_lon * p_stiff
+	var ky: float = spec.stop_stiffness_lat * p_stiff
+	var candidate := force
+	if lock_lon:
+		anchor_u.x += local_vel.x * dt
+		candidate.x = slope_n.x - kx * anchor_u.x - spec.stop_damping_lon * local_vel.x
+	else:
+		var target_ux: float = (slope_n.x - force.x - spec.stop_damping_lon * local_vel.x) / kx
+		if target_ux * (-force.x) < 0.0:
+			target_ux = 0.0
+		anchor_u.x = clampf(target_ux, -limits.x / kx, limits.x / kx)
+	if lock_lat:
+		anchor_u.y += local_vel.y * dt
+		candidate.y = slope_n.y - ky * anchor_u.y - spec.stop_damping_lat * local_vel.y
+	else:
+		var target_uy: float = (slope_n.y - force.y - spec.stop_damping_lat * local_vel.y) / ky
+		if target_uy * (-force.y) < 0.0:
+			target_uy = 0.0
+		anchor_u.y = clampf(target_uy, -limits.y / ky, limits.y / ky)
+	if not lock_lon and not lock_lat:
+		return
+	var norm := Vector2(candidate.x / limits.x, candidate.y / limits.y)
+	var mag: float = norm.length()
+	if mag > 1.0:
+		candidate /= mag
+		if lock_lon:
+			anchor_u.x = clampf((slope_n.x - candidate.x) / kx, -limits.x / kx, limits.x / kx)
+		if lock_lat:
+			anchor_u.y = clampf((slope_n.y - candidate.y) / ky, -limits.y / ky, limits.y / ky)
+	force = candidate
+	if lock_lon:
+		omega = 0.0
+
+
 func scrub_intensity() -> float:
 	# Work per unit load has units of speed. Require both force demand and
 	# real sliding so a lightly loaded, freely spinning tire stays quiet.
@@ -265,5 +316,5 @@ func scrub_intensity() -> float:
 		return 0.0
 	var slide := slip_power_w / load_n
 	var demand := (force / limits).length()
-	var onset := smoothstep(0.68, 0.98, demand) * smoothstep(0.25, 3.0, slide)
-	return smoothstep(120.0, 1800.0, load_n) * maxf(0.68 * onset, smoothstep(1.5, 7.0, slide))
+	var onset := smoothstep(0.80, 0.97, demand) * smoothstep(0.95, 2.8, slide)
+	return smoothstep(120.0, 1800.0, load_n) * maxf(0.50 * onset, smoothstep(2.4, 8.5, slide))

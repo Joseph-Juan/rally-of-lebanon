@@ -417,6 +417,12 @@ func toggle_vibration() -> bool:
 	return on
 
 
+func cycle_vibration_level() -> String:
+	var label := gamepad.cycle_vibration_level()
+	_show_toast("Controller Vibration: " + label)
+	return label
+
+
 func _show_toast(msg: String) -> void:
 	status_toast = msg
 	toast_timer = 2.8

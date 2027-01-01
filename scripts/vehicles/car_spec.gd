@@ -25,8 +25,8 @@ const CAR_COUNT := 3
 @export var max_compression: float = 0.24
 @export var spring_stiffness_front: float = 42000.0
 @export var spring_stiffness_rear: float = 38500.0
-@export var damper_bump: float = 5300.0
-@export var damper_rebound: float = 6300.0
+@export var damper_bump: float = 5200.0
+@export var damper_rebound: float = 5850.0
 @export var damper_knee_mps: float = 0.16
 @export var fast_bump_ratio: float = 0.28
 @export var fast_rebound_ratio: float = 0.26
@@ -38,6 +38,11 @@ const CAR_COUNT := 3
 @export var anti_dive := 0.18
 @export var anti_squat := 0.13
 @export var tire_vertical_rate := 230000.0 # N/m at cold pressure
+# 2D locked contact-patch sidewall/bushing compliance for pitch and roll stop-rock.
+@export var stop_stiffness_lon: float = 35000.0
+@export var stop_stiffness_lat: float = 82000.0
+@export var stop_damping_lon: float = 3400.0
+@export var stop_damping_lat: float = 9300.0
 
 # 4G63T Turbocharged Engine & 5-Speed Close-Ratio Rally Gearbox
 @export var idle_rpm: float = 1050.0
@@ -275,7 +280,7 @@ static func create_for_index(index: int) -> CarSpec:
 		car.spring_stiffness_front = 38000.0
 		car.spring_stiffness_rear = 27500.0
 		car.damper_bump = 4100.0
-		car.damper_rebound = 5100.0
+		car.damper_rebound = 5000.0
 		car.anti_roll_front = 8000.0
 		car.anti_roll_rear = 10000.0
 		car.brake_force_front = 9700.0
@@ -313,6 +318,8 @@ static func create_for_index(index: int) -> CarSpec:
 		car.final_drive = 4.30
 		car.spring_stiffness_front = 36500.0
 		car.spring_stiffness_rear = 35000.0
+		car.damper_bump = 5050.0
+		car.damper_rebound = 5550.0
 		car.anti_roll_rear = 11000.0
 		car.brake_force_front = 9400.0
 		car.brake_force_rear = 4700.0

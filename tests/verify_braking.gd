@@ -41,7 +41,8 @@ func _run() -> void:
 		_check(absf(left - right) < 0.5, "asymmetric trail braking")
 		road.set_meta("surface_type", "dirt")
 		await _stop(true)
-	_check_feedback()
+	await _check_feedback()
+	await _check_left_foot_braking()
 	if not failed:
 		print("=== BRAKING CHECKS PASSED ===")
 	quit(1 if failed else 0)
@@ -82,12 +83,12 @@ func _check_feedback() -> void:
 	car.reset_to_pose(Vector3.UP, 0.0)
 	_check(GamepadController.vibration_levels(car) == Vector2.ZERO, "stale vibration")
 	var wheel := car.tires[0]
-	for lateral in [0.0, 2.5]:
+	for lateral in [0.0, 1.0, 2.5]:
 		for tick in 30:
 			wheel.omega = 25.0 / car.spec.wheel_radius
 			wheel.step(car.spec, 1.0 / 120, Vector2(25, lateral), 3500, 1, 0, 0, 0, true)
-		if lateral == 0.0:
-			_check(wheel.scrub_intensity() < 0.01, "straight scrub cue")
+		if lateral <= 1.0:
+			_check(wheel.scrub_intensity() < 0.01, "ordinary driving scrub cue at vy=%.1f" % lateral)
 	var cue := wheel.scrub_intensity()
 	_check(cue > 0.15, "no near-limit scrub warning")
 	car.axle_scrub = Vector2(cue, 0)
@@ -97,6 +98,33 @@ func _check_feedback() -> void:
 	_check(front.x > front.y and rear.y > rear.x, "indistinguishable axle cues")
 	wheel.step(car.spec, 1.0 / 120, Vector2.ZERO, 0, 0, 0, 0, 0, false)
 	_check(wheel.scrub_intensity() == 0.0, "airborne scrub")
+	var pad := GamepadController.new()
+	pad.vibration_level = GamepadController.VibLevel.MEDIUM
+	pad.vibration_enabled = true
+	var seq: Array[String] = []
+	for step_i in 4:
+		seq.append(pad.cycle_vibration_level())
+	_check(seq == ["HIGH", "OFF", "LOW", "MEDIUM"], "vibration cycle mismatch: %s" % str(seq))
+	_check(pad.vibration_enabled and pad.vibration_level == GamepadController.VibLevel.MEDIUM, "vibration restored wrong level")
+	pad.free()
+
+
+func _check_left_foot_braking() -> void:
+	car.set_car(CarSpec.create_for_index(0))
+	car.traction_control = true
+	var results := {}
+	for th in [0.0, 0.55]:
+		await _entry(85.0)
+		car.ext_brake = 0.28
+		car.ext_throttle = th
+		for tick in 36:
+			await physics_frame
+		results[th] = {"boost": car.boost_bar, "centre": absf(car.centre_transfer_nm)}
+	print("[AWD] LFB boost/centre: brake-only %.2f bar / %.1f Nm vs LFB %.2f bar / %.1f Nm" % [
+		results[0.0]["boost"], results[0.0]["centre"], results[0.55]["boost"], results[0.55]["centre"]
+	])
+	_check(float(results[0.55]["boost"]) > float(results[0.0]["boost"]) + 0.15, "LFB failed to retain turbo boost")
+	_check(float(results[0.55]["centre"]) > 0.5, "LFB lost AWD center coupling")
 
 
 func _entry(target: float) -> void:

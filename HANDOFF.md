@@ -5,11 +5,18 @@
 ## Current Status
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
-- **Last Updated:** `2027-01-01` (by ChatGPT)
-- **Playable release on main:** `v0.13.2`, build 16, `a87dfaf`
-- **Active WIP:** None. Retained `wip/v0.13.2-pad-fps`.
+- **Last Updated:** `2027-01-01` (by Antigravity)
+- **Playable release on main:** `v0.14`, build 17, `acc6402` (merged as `8d458c2`)
+- **Active WIP:** None. Retained `wip/v0.14-tire-physics`.
 
-## Current priority — controller and FPS feedback on v0.13.2
+## Current priority — player feedback on v0.14
+- Released **v0.14 (build 17)** via `Start / Esc → Install Cloud Update`: comprehensive four-tire (`FL`, `FR`, `RL`, `RR`) contact physics while keeping the existing Godot rigid-body integration, suspension (`v0.15`), and drivetrain (`v0.16`) architecture intact. See [v0.14 results and v0.14–v0.16 roadmap](ROADMAP.md#v014--four-tire-contact-physics-surface-slip-alignment-pressure-and-wear).
+- **What changed:** Surface-specific Pacejka slip, slide-loss, and ABS windows (`tarmac` 10° peak / loss 0.063, `shoulder` 18° / 0.014, `dirt` 24° / 0.002); smooth `tanh` load sensitivity; load/pressure-dependent lateral carcass relaxation; 3D dynamic camber (chassis lean + static negative camber + compression gain) and static toe per axle across all 3 cars (rendered on all 4 wheel pivots); Pacejka sign-crossing pneumatic trail `Mz`; gas-law hot inflation pressure (`bar`) coupled to carcass stiffness and grip; frictional slip-work tread wear (`%`) resetting cleanly on run reset; expanded 5-column `WheelTable` (`RPM | TEMP | BAR | TREAD | SPRING` + `F/R` load split) and `F3` 4-tire telemetry (`[T/S/D]`, slip, camber, pressure, tread health, total `Mz`).
+- **Verification (Linux Godot 4.8.stable headless, 120 Hz):** Editor import, `verify_simulation.gd` (`build=17 ver=v0.14`, zero warnings), `verify_tires.gd` (new surface profiles, monotonic pressure `1.94 → 2.18 bar` & wear `93.7%`, camber symmetry `0.000 N` & `Mz -52.7 Nm`, split-grip tarmac/dirt 90–0 braking `5438 vs 2500 N` max yaw `10.9°`, and RWD 20 s donuts `RL 138.0°C / 2.23 b / 93.5%`), `verify_handling.gd` (AWD/FWD/RWD incl. RWD weak correction `57.4°`), `verify_recovery.gd`, `verify_stage_drive.gd`, `verify_airfield.gd`, `verify_bumps.gd`, `verify_camera.gd` (55 fps), `verify_racing_line.gd`, `verify_trials.gd`, and `tools/validate_driving.py --headless` all passed with zero errors. Evo VIII scorecard: `0–60 mph 4.57 s`, `60–0 mph 33.48 m`, `skidpad 0.956 g`, `1/4 mi 13.239 s @ 103.09 mph`, adaptive slalom `89.68 km/h`, lane change `78.92 km/h`, Turn 1 delayed cue `2.63 m`.
+- **Player checks to ask for:** (1) Tarmac grip vs dusty shoulder/dirt breakaway on Zane and Cedar Field, (2) Turn 1 feel & slide recovery on AWD/FWD/RWD with the Sony PS3 pad, (3) 4-tire `RPM / TEMP / BAR / TREAD / SPRING` table on Cedar Field and `F3` overlay (try donuts to see rear heat, hot pressure, and tread % change, then reset).
+- **Next milestones:** `v0.15` — Suspension & Chassis (dynamic weight-transfer geometry, bumps, body roll & stability); `v0.16` — Engine & Drivetrain (transmission, differential, turbo & engine braking).
+
+## Previous release — v0.13.2
 - The player now has the Sony PLAYSTATION(R)3 Controller. Microsoft input.inf returned no USB reports. With explicit player approval, verified the GitHub release digest and Nefarius signature, installed DsHidMini v3.28.0 USB only on the laptop, MSI exit 0. No Bluetooth driver. Windows XInput slot 0 reported Cross, D-pad, full steering, L2/R2 from 0 to 255 with 28/30 distinct values sampled. Godot saw both triggers at full travel and identified Auto (SDL / XInput). Square not individually confirmed. Do not install drivers through the updater.
 - The new build keeps GUO HUA's old map file, scopes other maps by GUID and selects known SDL pads without forcing setup. Manual mapping remains available. Show FPS defaults on at top right and can be hidden in Start / Esc. F3 already includes FPS. No physics changes. Editor, headless simulation and rendered HUD toggle/F3/airfield tests passed. The intermittent two-instance exit warning appeared in simulation.
 - Keep Godot rigid-body integration and collision queries. Continue refining the existing custom 120 Hz per-wheel vehicle model. No v0.14 changes yet.
@@ -108,6 +115,7 @@
 - The player prefers small, clearly scoped tasks delegated to lighter models when useful to conserve credits. Keep one release owner.
 
 ## Handoff Log (newest first)
+- **2027-01-01 — Antigravity** released v0.14 build 17 in `acc6402`, merged as `8d458c2`. Four-tire contact physics (`tarmac`/`shoulder`/`dirt` Pacejka curves & ABS windows, smooth `tanh` load sensitivity, carcass relaxation, 3D dynamic camber & static toe, sign-crossing `Mz`, gas-law hot pressure, slip-work tread wear), 5-column `WheelTable` + `F3` 4-tire telemetry, expanded `verify_tires.gd` incl. split-grip 90–0 braking, and `v0.14 → v0.15 → v0.16` roadmap.
 - **2027-01-01 — ChatGPT** released v0.13.2 in `a87dfaf`. Isolated controller profiles, live FPS display and USB pad verification on the player's laptop.
 - **2027-01-01 — ChatGPT** released v0.13.1 build 15 in `5c4153c`, improved rendering and verified physics parity. No v0.14 work started.
 - **2027-01-01 — ChatGPT** investigated Cedar Field frame stalls with paired routes, Cedar alone, a 60 FPS cap and a temporary second renderer. Added developer-only trace and findings in `65dad12`. Main stays v0.13 build 14.

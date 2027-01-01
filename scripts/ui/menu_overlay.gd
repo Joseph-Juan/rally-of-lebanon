@@ -68,6 +68,7 @@ var _lbl_pad_live: Label
 var _buttons: Array[Button] = []
 var _btn_car: Button
 var _btn_traction: Button
+var _btn_wear: Button
 var _btn_limit: Button
 var _btn_fps: Button
 var _btn_quality: Button
@@ -154,7 +155,7 @@ func handle_pad_nav(up: bool, down: bool, accept: bool) -> void:
 	if idx >= 0 and idx < _split and gm.gamepad.is_logical_just_pressed("dpad_right"):
 		_buttons[mini(_split + idx, _buttons.size() - 1)].grab_focus()
 	elif idx >= _split and gm.gamepad.is_logical_just_pressed("dpad_left"):
-		_buttons[idx - _split].grab_focus()
+		_buttons[mini(idx - _split, _split - 1)].grab_focus()
 	elif up:
 		var next_i: int = (idx - 1 + _buttons.size()) % _buttons.size() if idx >= 0 else 0
 		_buttons[next_i].grab_focus()
@@ -563,6 +564,10 @@ func _build_ui() -> void:
 		gm.vehicle.traction_control = not gm.vehicle.traction_control
 		_refresh_info()
 	)
+	_btn_wear = _add_btn(vb, "Tire Wear", func():
+		gm.toggle_tire_wear()
+		_refresh_info()
+	)
 	_btn_vib = _add_btn(vb, "Controller Vibration: ON", func():
 		gm.toggle_vibration()
 		_refresh_info()
@@ -642,7 +647,7 @@ func _add_btn(parent: Node, label: String, cb: Callable) -> Button:
 func _refresh_info() -> void:
 	if gm == null:
 		return
-	var ver: String = gm.updater.local_version if gm.updater else "v0.16"
+	var ver: String = gm.updater.local_version if gm.updater else "v0.16.1"
 	if _lbl_title:
 		var location := "CEDAR FIELD" if gm.mode == GameManager.Mode.AIRFIELD else "ZANE"
 		_lbl_title.text = "RALLY OF LEBANON — %s (%s)" % [location, ver]
@@ -650,6 +655,7 @@ func _refresh_info() -> void:
 	_btn_line.text = "Adaptive racing line  •  " + ("ON" if gm.line_enabled else "OFF")
 	_btn_air.text = "Next test  •  Air %d°C   /   Road %d°C  ›" % [GameManager.AIR[gm.climate], GameManager.ROAD[gm.climate]]
 	_btn_traction.text = "Traction Control  •  " + ("ON" if gm.vehicle.traction_control else "OFF")
+	_btn_wear.text = "Tire Wear  •  " + ("ON" if gm.vehicle.tire_wear_enabled else "OFF")
 	_btn_quality.text = "Graphics quality  •  %s  ›" % GameManager.QUALITY_NAMES[gm.quality_level]
 	_btn_limit.text = "60 FPS limit  •  " + ("ON" if Engine.max_fps == 60 else "OFF")
 	_btn_fps.text = "Show FPS  •  " + ("ON" if gm.hud.fps_enabled else "OFF")

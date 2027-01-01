@@ -312,6 +312,18 @@ The 60–0 distance is still 1.41 m longer than the road test. The slalom driver
 
 Run `tests/verify_powertrain.gd` at 120 Hz or use `tools/validate_driving.py`. The checks cover passive coasting energy in forward and reverse, clutch capacity, boost decay, partial pedals, shift interruption, re-engagement and downshift protection. After 83 ms at 4,000 rpm the Evo reached 0.97 bar following a brief lift and 0.37 bar from a stopped rotor. On Cedar Field the Evo's peak wheel overspeed during the brake launch was 3.2 km/h with traction control and 37.0 km/h without it.
 
+### v0.16.1 — Optional tire wear
+
+The pause menu stores the player's tire wear choice across sessions and car changes. With wear off the four tires retain their tread history, exchange heat as full-depth tires and experience no grip penalty from wear. Temperature, pressure, surface and slip still affect grip. The automatic benchmark uses standard wear and restores the player's selection on completion or cancellation.
+
+### Proposed v0.17 — Braking and driver feedback
+
+Make this the last focused driving pass before the first graphics milestone, subject to player feedback on v0.16. Keep the current handling as the reference. The Evo's 60–0 mph result is 1.41 m longer than the published road test. A different test setup or tire could account for some of the gap. The slalom comparison also needs equivalent timing gates and driver inputs before it can justify any grip change.
+
+1. Compare straight stops, split-grip stops and easing off the brake into a bend on each car. Log per-wheel slip, load, brake torque, ABS intervention, yaw and stopping distance. Check brake balance and the existing ABS response. Only change the physics when the traces show a problem.
+2. Check that tire sound and vibration let the player tell front push from rear breakaway. Preserve the approved trigger range, vibration and camera orbit. Adjust cues only where needed.
+3. Repeat the bump, turn, recovery, SS1 and frame-time checks. If the cars remain predictable on the player's controller, start v0.18 with the short Zan village junction and pine bend described in section 4. Keep longer-term investigations such as clutch heat and wheel hop separate from the first visual pass.
+
 ## Development practice
 
 - Keep one release owner. Give small audits and independent test or UI tasks to lighter agents. Read the latest handoff, work on a branch, review the diff and finish with a pushed handoff. Keep the player on the one-click updater.

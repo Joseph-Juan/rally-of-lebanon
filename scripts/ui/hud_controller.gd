@@ -395,8 +395,9 @@ func _process(_delta: float) -> void:
 			var side := -1.0 if wi % 2 == 0 else 1.0
 			var cam := "%+.1f°" % (side * rad_to_deg(wt.camber_rad)) if wt.load_n > 0.0 else "AIR"
 			mz_total += wt.aligning_mz_nm
-			wheel_lines += "%s [%s] %+.1f°  cam %s  %.2fb  %d%%\n" % [
-				wheel_names[wi], s_code, rad_to_deg(wt.slip_angle), cam, wt.pressure_bar, roundi(wt.tread_health_pct())
+			var tread := "%d%%" % roundi(wt.tread_health_pct()) if wt.wear_enabled else "OFF"
+			wheel_lines += "%s [%s] %+.1f°  cam %s  %.2fb  %s\n" % [
+				wheel_names[wi], s_code, rad_to_deg(wt.slip_angle), cam, wt.pressure_bar, tread
 			]
 		var flex := vehicle.tire_deflection_m * 1000.0
 		var motor := vehicle.motor
@@ -473,7 +474,7 @@ class WheelTable extends Control:
 			_cell(28, y, str(roundi(wheel.omega * 60.0 / TAU)))
 			_cell(74, y, "%d°C" % roundi(temp), temp_tint)
 			_cell(120, y, "%.2fb" % wheel.pressure_bar, p_tint)
-			_cell(168, y, "%d%%" % tread_pct, wear_tint)
+			_cell(168, y, "%d%%" % tread_pct if wheel.wear_enabled else "OFF", wear_tint if wheel.wear_enabled else LABEL)
 			_cell(220, y, "%dmm" % roundi(car.wheel_compression[i] * 1000.0) if wheel.load_n > 0.0 else "AIR")
 			draw_rect(Rect2(220, y + 2, 50.0 * car.wheel_compression[i] / car.spec.max_compression, 2), Color("65dfc8"))
 		var front_load: float = car.tires[0].load_n + car.tires[1].load_n

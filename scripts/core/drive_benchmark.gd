@@ -57,6 +57,7 @@ static func stats(samples: PackedFloat64Array) -> Dictionary:
 func begin(gm: GameManager) -> void:
 	var v := gm.vehicle
 	saved = {"car": gm.active_car_index, "auto": v.auto_transmission, "tc": v.traction_control,
+		"wear": v.tire_wear_enabled,
 		"mode": gm.mode, "camera": gm.cam.mode, "climate": gm.climate, "line": gm.line_enabled,
 		"sky": gm.sky.preset_index, "bumps": gm.bump_test,
 		"trial": gm.airfield.trial.kind if gm.airfield and gm.airfield.trial else DrivingTrial.Kind.NONE}
@@ -70,6 +71,7 @@ func begin(gm: GameManager) -> void:
 	gm.sky.apply_preset(0)
 	v.auto_transmission = true
 	v.traction_control = true
+	v.tire_wear_enabled = true
 	v.use_external_input = true
 	gm.start_rally_stage(false)
 	gm.stage_running = false
@@ -182,6 +184,7 @@ func finish(gm: GameManager) -> String:
 	v.ext_brake = 0
 	v.auto_transmission = saved.auto
 	v.traction_control = saved.tc
+	v.tire_wear_enabled = saved.wear
 	gm.select_car(saved.car)
 	gm.climate = saved.climate
 	gm.cam.mode = saved.camera

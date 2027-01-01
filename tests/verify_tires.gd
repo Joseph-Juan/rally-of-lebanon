@@ -18,6 +18,7 @@ func _run() -> void:
 	_combined_slip(spec)
 	_surface_profiles(spec)
 	_pressure_and_wear(spec)
+	_optional_wear(spec)
 	var airborne := RallyTire.new()
 	airborne.step(spec, 1.0 / 120.0, Vector2.ZERO, 0, 0, 0, 0, 0, false, 22, 30, -1, "none")
 	_check(airborne.surface == "none" and airborne.force == Vector2.ZERO, "stale road contact in air")
@@ -142,6 +143,26 @@ func _pressure_and_wear(spec: CarSpec) -> void:
 	_check(hot_bar > cold_bar + 0.20, "hot pressure rise too small")
 	_check(tire.wear > 0.03 and tire.tread_health_pct() < 97.0, "spun loaded tire must accumulate wear")
 	_check(idle.wear == 0.0 and idle.tread_health_pct() == 100.0, "unspun tire must stay unworn")
+
+
+func _optional_wear(spec: CarSpec) -> void:
+	var tire := RallyTire.new()
+	tire.wear = 0.6
+	tire.wear_enabled = false
+	var cold := tire.current_pressure_bar()
+	for surface in ["tarmac", "shoulder", "dirt"]:
+		_check(tire.wear_grip_factor(surface) == 1.0, "disabled wear still reduced grip")
+		for tick in 360:
+			tire.omega = 18.0 / spec.wheel_radius
+			tire.step(spec, 1.0 / 120.0, Vector2.ZERO, 3500, 1, 0.014, 930, 0, false, 22, 30, -1, surface)
+	_check(tire.wear == 0.6 and tire.tread_c > 60 and tire.pressure_bar > cold, "wear toggle disturbed heat or pressure")
+	var warm := tire.tread_c
+	var grip := tire.grip_scale()
+	tire.wear_enabled = true
+	_check(tire.grip_scale() < grip and tire.tread_c == warm, "restoring wear must restore loss without cooling")
+	tire.exchange_heat(1.0 / 120.0, 50000, 0, 0, 22, 30)
+	_check(tire.wear > 0.6, "wear did not resume")
+	print("[Tire Wear] OFF held wear constant through %.1f C and %.2f bar, ON resumed wear" % [warm, tire.pressure_bar])
 
 
 func _camber_symmetry(spec: CarSpec) -> void:

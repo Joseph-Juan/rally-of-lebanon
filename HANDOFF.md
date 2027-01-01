@@ -6,10 +6,16 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated** 2027-01-01 by Codex
-- **Playable release on main** `v0.16.1`, build 20, `8bdeb9c` merged as `4a2108d`
-- **Active WIP** None. Retained `wip/v0.16.1-tire-wear`.
+- **Playable release on main** `v0.17`, build 21, `ac82cf1` merged as `dd5edf0`
+- **Active WIP** None. Retained `wip/v0.17-braking`.
 
-## Current priority — v0.17 proposal
+## Current priority — v0.17 player feedback
+
+- Released through Start / Esc → Install Cloud Update. See ROADMAP.md for before/after measurements. Helium reviewed braking edge cases. Codex implemented progressive rear proportioning, per-wheel ABS pressure release/hold/reapply, torque and ABS telemetry, tire sound and controller cues. Tire grip curves, steering, trigger mapping and wear preference are unchanged.
+- Windows Godot 4.8 import and simulation passed with build 21. Braking on tarmac and dirt, mirrored trail braking, split grip, handbrake, tires, handling, all three stage and airfield drives, camera, trials, line, Evo, maneuvers, Turn 1, bumps, suspension, powertrain and recovery passed. Evo 60–0 mph 33.61 m. Verified rendered ABS HUD. The validator's final benchmark was cancelled by pause input. Reran the rendered benchmark separately with input isolated in a temporary test script. Balanced 720p averaged 54.7 FPS Zan and 79.6 Cedar, zero hitches. See local .godot/bench17.log. No combined build 21 JSON.
+- Check real controller and audio feel with the player, especially front push vs rear slip and releasing L2 into Turn 1. If approved, next proposed work is v0.18 graphics on one Zan junction and pine bend.
+
+## Previous release — v0.16.1
 
 - The player asked whether to finish physics in v0.17 and move on to graphics. Recommended [one focused braking and driver feedback pass](ROADMAP.md#proposed-v017--braking-and-driver-feedback) before starting a short Zan graphics reference section in v0.18. Both milestones are proposals. Neither has been started.
 - Shipped the requested **Tire Wear** switch separately in v0.16.1. Find it below Traction Control on the right in Start / Esc. Defaults on, saved in `user://tire_wear.cfg`. OFF suspends wear and its effects on grip and heat capacity while retaining tire history. Temperature and pressure still change. ON resumes from the previous wear within the same run. New runs reset the tires as before. The benchmark always uses normal wear, then restores the preference.

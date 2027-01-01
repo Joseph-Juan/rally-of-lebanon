@@ -6,10 +6,17 @@
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
 - **Last Updated** 2027-01-02 by Codex
-- **Playable release on main** `v0.19.1`, build 24, `ea51206` merged as `25454ee`
-- **Active WIP** None. Retained `wip/v0.19.1-updater` and `wip/v0.19-audio-overhaul`.
+- **Playable release on main** `v0.19.2`, build 25, `90b0860` merged as `66442f6`
+- **Active WIP** None. Retained `wip/v0.19.2-audio`.
 
-## Current priority — confirm the next cloud update and listen to v0.19 audio
+## Current priority — player feedback on the car sounds
+
+- The player specifically requested audio only. Build 25 keeps all driving physics, controls, updater logic and graphics unchanged. The launcher copy was on v0.19 with the repaired updater on disk. Reopen via the usual launcher, then use **Start / Esc → Install Cloud Update**.
+- Reproduced chirping tire tones, an electric turbo whistle and noisy lift-off in isolated Godot renders. Replaced the oscillators with filtered airflow and axle-specific rubber resonances. Smoothed engine speed, varied cylinder firing strength, added induction and mechanical texture, routed single exhaust pulses through the muffler, softened gearbox and gravel, and batched audio output. The source remains procedural.
+- Listened to matching scripted Evo clips before and after. Local comparison at `work/.godot/Evo-sound-before-and-after.wav`. The player hasn't evaluated build 25 yet. If there is still crackling, distinguish lift-off and gear changes from device or frame-time related dropouts.
+- Windows Godot 4.8 editor import and verify_simulation passed. verify_audio passed twice with new tone, matched boost release, and single-pop checks. Known intermittent two-object shutdown warning in the standalone audio harness. A short muted WASAPI test at 48 kHz, 60 FPS on all three cars showed zero skips after warmup. Dummy consumed the 4095-frame buffer in bursts and reported skips, so use WASAPI for live timing. This was an isolated audio check, not a full-stage drive. Antigravity quota check was below threshold, no request sent.
+
+## Previous release — v0.19.1 cloud update repair
 
 - The player installed v0.19 during testing. I backed up the unchanged v0.19 updater in the work checkout under `.godot/backup19-cloud_updater.gd` and installed only the new updater script in the launcher copy. The running session still uses the old script. Close and reopen via `Play_Rally_Of_Lebanon.bat`, then use **Start / Esc → Install Cloud Update** for build 24. No controller or driving changes.
 - The player's log showed four HTTP chunk errors. I also reproduced the old Godot timeout after 180 seconds and 6,067,653 bytes with response code 0. CloudUpdater now compares GitHub's recursive main tree with local files, checks Git blob IDs, retries via the blob API, displays progress, and stages replacements with rollback and version.json last. The full ZIP remains available if the tree cannot be fetched. If GitHub reports different builds during publication, a retry rechecks the version.

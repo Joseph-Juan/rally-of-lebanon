@@ -472,7 +472,7 @@ func _drive_torque(delta: float) -> float:
 		for i in 4:
 			if tires[i].load_n > 100.0 and tires[i].drive_nm > 0.0:
 				slip = maxf(slip, tires[i].slip_ratio)
-	var threshold := 0.11 if primary_surface == "tarmac" else 0.18
+	var threshold := (0.11 if primary_surface == "tarmac" else 0.18) + 0.045 * _lfb_overlap()
 	# At low speed the flywheel is still discharging through the clutch.
 	# Reduce the initial ignition cut to avoid a stall as the tires hook up.
 	var max_cut := lerpf(0.36, 0.75, smoothstep(0.0, 9.0, absf(forward_speed)))
@@ -483,6 +483,12 @@ func _drive_torque(delta: float) -> float:
 	var pedal := (1.0 if reverse_in else brake_in) * 0.55 if is_reversing else throttle_in
 	var open := frozen_for_countdown or (handbrake_on and spec.front_share() < 1.0)
 	return motor.begin_step(spec, delta, current_gear, _shaft_speed(), pedal, torque_cut, launch_held, open, traction_control)
+
+
+func _lfb_overlap() -> float:
+	if is_reversing or launch_held or frozen_for_countdown:
+		return 0.0
+	return smoothstep(0.15, 0.55, throttle_in) * smoothstep(0.05, 0.25, brake_in) * (1.0 - smoothstep(0.45, 0.75, brake_in)) * smoothstep(3.5, 8.0, forward_speed)
 
 
 func _wheel_steer(i: int) -> float:
@@ -510,6 +516,9 @@ func _wheel_camber_rad(i: int, right: Vector3, comp: float) -> float:
 	return chassis_lean + side * deg_to_rad(_wheel_dynamic_camber_deg(i, comp))
 
 
+const TREAD_ARC_ANGLES := [0.0, 0.2792527, -0.2792527] # 0 deg, +16 deg, -16 deg
+
+
 func _apply_suspension_and_tires(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
 	var exclude := [get_rid()]
@@ -519,28 +528,54 @@ func _apply_suspension_and_tires(delta: float) -> void:
 	var slip_accum := 0.0
 	var normal_loads: Array[float] = [0.0, 0.0, 0.0, 0.0]
 
-	# Pass 1: measure road closure with the tire fully extended.
+	# Pass 1: measure road closure across a 3-ray circular tread arc in each
+	# steered wheel's rolling plane so curbs and ridges climb smoothly.
 	var closure := Vector4.ZERO
 	var height := 0.0
 	var hits := 0
 	for i in range(4):
-		var max_ray_len := spec.rest_length + spec.free_radius(i < 2)
+		var free_r := spec.free_radius(i < 2)
+		var max_ray_len := spec.rest_length + free_r
 		prev_compression[i] = wheel_compression[i]
 		var wp_world := global_transform * wheel_local_pos[i]
-		var ray_dir := -global_transform.basis.y
-		var query := PhysicsRayQueryParameters3D.create(wp_world, wp_world + ray_dir * max_ray_len)
-		query.exclude = exclude
-		query.collide_with_areas = false
-		var hit := space.intersect_ray(query)
+		var wheel_up := global_transform.basis.y
+		var ray_dir := -wheel_up
+		var wheel_fwd := (-global_transform.basis.z).rotated(wheel_up, _wheel_steer(i) + _wheel_toe(i))
+		var best_hit: Dictionary = {}
+		var best_closure: float = -INF
+		var best_alpha: float = 0.0
+		var arc_count: int = 3 if speed_mps > 0.25 else 1
+		for ai in arc_count:
+			var alpha: float = TREAD_ARC_ANGLES[ai]
+			var s_off: float = free_r * sin(alpha)
+			var arc_rise: float = free_r * (1.0 - cos(alpha))
+			var ray_len: float = max_ray_len - arc_rise
+			var origin_a: Vector3 = wp_world + wheel_fwd * s_off
+			var query := PhysicsRayQueryParameters3D.create(origin_a, origin_a + ray_dir * ray_len)
+			query.exclude = exclude
+			query.collide_with_areas = false
+			var cand_hit := space.intersect_ray(query)
+			if cand_hit.is_empty():
+				continue
+			var dist_a: float = origin_a.distance_to(cand_hit.position)
+			var cand_closure: float = ray_len - dist_a
+			if cand_closure > best_closure:
+				best_closure = cand_closure
+				best_hit = cand_hit
+				best_alpha = alpha
 
-		wheel_hits[i] = hit
-		if hit.is_empty():
+		if best_hit.is_empty():
+			wheel_hits[i] = {}
 			_patch_right_n[i] = 0.0
 			_patch_forward_n[i] = 0.0
 			continue
-		var dist := wp_world.distance_to(hit.position)
-		closure[i] = max_ray_len - dist
-		height += dist + center_of_mass.y - spec.wheel_attach_y
+		if best_alpha != 0.0:
+			best_hit = best_hit.duplicate()
+			best_hit["normal"] = (Vector3(best_hit["normal"]) - wheel_fwd * (sin(best_alpha) * 0.22)).normalized()
+		wheel_hits[i] = best_hit
+		closure[i] = maxf(0.0, best_closure)
+		var eq_dist: float = max_ray_len - closure[i]
+		height += eq_dist + center_of_mass.y - spec.wheel_attach_y
 		hits += 1
 
 	# Use last tick's actual road forces in chassis axes, including steering.
@@ -606,7 +641,7 @@ func _apply_suspension_and_tires(delta: float) -> void:
 	centre_transfer_nm = 0.0
 	if spec.drivetrain == "AWD" and not handbrake_on:
 		var delta_omega := (tires[0].omega + tires[1].omega - tires[2].omega - tires[3].omega) * 0.5
-		var coupling := 1.0 - smoothstep(0.02, 0.24, brake_in)
+		var coupling := maxf(1.0 - smoothstep(0.02, 0.24, brake_in), 0.35 * _lfb_overlap())
 		centre_transfer_nm = spec.centre_lock_nm(torque, delta_omega, is_reversing, delta) * coupling
 	for axle in 2:
 		var share := spec.front_share() if axle == 0 else 1.0 - spec.front_share()
@@ -619,11 +654,14 @@ func _apply_suspension_and_tires(delta: float) -> void:
 		drive.append(half + lock)
 
 	# Hold only at spawn/countdown or following a deliberate stop.
-	if throttle_in > 0.01 or is_reversing:
+	if throttle_in > 0.01 or is_reversing or speed_mps > 1.2:
 		_hill_hold = false
-	elif brake_in > 0.2 and speed_mps < 0.25:
+	elif (brake_in > 0.15 or handbrake_on) and speed_mps < 0.45:
 		_hill_hold = true
-	var holding := launch_held or frozen_for_countdown or (_hill_hold and speed_mps < 0.75)
+	elif speed_mps < 0.12 and absf(global_transform.basis.z.y) < 0.03:
+		_hill_hold = true
+	var holding := launch_held or frozen_for_countdown or (_hill_hold and speed_mps < 0.85)
+	var stopping_no_gas := not is_reversing and throttle_in <= 0.03 and not launch_held
 	var scrub_target := Vector2.ZERO
 	var paved_target := Vector2.ZERO
 	abs_pulse = move_toward(abs_pulse, 0.0, 18.0 * delta) if brake_in > 0.0 and not holding else 0.0
@@ -664,10 +702,11 @@ func _apply_suspension_and_tires(delta: float) -> void:
 		var long_mu := spec.mu_tarmac_longitudinal if surf == "tarmac" else -1.0
 		var camber := _wheel_camber_rad(i, right, wheel_compression[i])
 		tire.step(spec, delta, local, load_n, mu, rolling, drive[i], brake, not rear_lock, air_c, road_c, long_mu, surf, camber)
-		if holding:
-			var slope := Vector2(forward.y, right.y) * load_n / maxf(normal.y, 0.5)
-			tire.force = (slope - local * 6500.0).limit_length(minf(tire.limits.x, tire.limits.y))
-			tire.omega = 0.0
+		var slope := Vector2(forward.y, right.y) * load_n / maxf(normal.y, 0.5)
+		var wheel_spinning: bool = absf(tire.omega * spec.wheel_radius - local.x) > 1.6 and throttle_in > 0.03
+		var lock_lon: bool = holding or (stopping_no_gas and speed_mps < 0.70 and (brake_in > 0.12 or rear_lock))
+		var lock_lat: bool = holding or (stopping_no_gas and not wheel_spinning and speed_mps < 0.58 and absf(local.y) < 0.52)
+		tire.apply_stop_anchor(spec, delta, local, slope, lock_lon, lock_lat, _settling > 0.0)
 		var patch := forward * tire.force.x + right * tire.force.y
 		_patch_right_n[i] = patch.dot(global_transform.basis.x)
 		_patch_forward_n[i] = -patch.dot(global_transform.basis.z)

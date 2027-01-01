@@ -22,7 +22,9 @@ Built as a modular **Lebanon Driving Platform**:
 
 Open the pause menu with **Start** or **Esc**. Press **Test car** to cycle between the Evo VIII (AWD), Hatch 1.6 (FWD) and Coupe 2.4 (RWD). Choose **Test Circuit**, **Restart SS1** or **Switch to Free Roam** to drive the selected car. **Resume Driving** keeps the current car. Best times and ghosts are separate for each prototype.
 
-All three use the same Evo body for now. Traction control defaults on and can be switched off in the menu. Simplified ABS remains active on the foot brake. The handbrake can lock the rear wheels. See the [development plan](ROADMAP.md) for the driving tests, measurements and goals.
+All three use the same Evo body for now. Traction control defaults on and can be switched off in the menu. The foot brake regulates each wheel separately. The handbrake can lock the rear wheels. See the [development plan](ROADMAP.md) for the driving tests, measurements and goals.
+
+**Brake and tire feedback.** ABS appears beside the RPM reading while pressure is reduced. F3 shows applied brake torque and the percentage of pressure cut, left then right on each axle. Front tire scrub gives a higher sound and lighter buzz. Rear slip gives a lower growl and deeper rumble. ABS adds short pulses. Vibration can be turned off from Start / Esc.
 
 In v0.11 the front wheels respond sooner when you ease off deep countersteer. Try the Evo at Cedar Field, then unwind the stick as the car straightens. Holding opposite lock too long can still send the car into a slide the other way. All three cars use the same steering update on Zane, where the road surface and camera motion are smoother.
 
@@ -187,6 +189,7 @@ godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://t
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_bumps.gd
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_suspension.gd
 godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_powertrain.gd
+godot4 --headless --audio-driver Dummy --path . --fixed-fps 120 --script res://tests/verify_braking.gd -- --trace
 godot4 --headless --path . --fixed-fps 120 --script res://tests/verify_tires.gd
 godot4 --headless --path . --script res://tests/verify_racing_line.gd
 godot4 --headless --path . --fixed-fps 120 --script res://tests/measure_evo.gd

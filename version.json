@@ -1,5 +1,5 @@
 {
-  "build": 20,
-  "version": "v0.16.1",
-  "title": "Optional tire wear with saved preference"
+  "build": 21,
+  "version": "v0.17",
+  "title": "Brake balance, four-wheel ABS and tire feedback"
 }

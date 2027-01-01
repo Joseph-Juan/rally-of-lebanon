@@ -76,6 +76,8 @@ const RPM_KNOTS := [1000, 2000, 3000, 3500, 4000, 5000, 6000, 6500, 7000, 7500]
 @export var diff_response := Vector2(11.0, 15.0)  # Nm per rad/s before saturation
 @export var brake_force_front: float = 11600.0
 @export var brake_force_rear: float = 4900.0
+# Rear proportioning valve slope above the knee. Leave light pedal feel intact.
+@export var rear_pressure_slope := 0.70
 @export var handbrake_force: float = 11000.0
 
 # Aero & rolling resistance
@@ -200,6 +202,13 @@ func front_share() -> float:
 	return clampf(front_torque_split, 0.0, 1.0)
 
 
+func brake_request_nm(front: bool, pedal: float) -> float:
+	var pressure := pedal
+	if not front and pressure > 0.45:
+		pressure = 0.45 + (pressure - 0.45) * rear_pressure_slope
+	return pressure * (brake_force_front if front else brake_force_rear) * wheel_radius * 0.5
+
+
 func ratio(gear: int) -> float:
 	if gear == 0:
 		return 0.0
@@ -271,6 +280,7 @@ static func create_for_index(index: int) -> CarSpec:
 		car.anti_roll_rear = 10000.0
 		car.brake_force_front = 9700.0
 		car.brake_force_rear = 3300.0
+		car.rear_pressure_slope = 0.55
 		car.camber_front_deg = -1.6
 		car.camber_rear_deg = -0.8
 		car.toe_front_deg = -0.08
@@ -306,6 +316,7 @@ static func create_for_index(index: int) -> CarSpec:
 		car.anti_roll_rear = 11000.0
 		car.brake_force_front = 9400.0
 		car.brake_force_rear = 4700.0
+		car.rear_pressure_slope = 0.90
 		car.camber_front_deg = -1.5
 		car.camber_rear_deg = -0.7
 		car.toe_front_deg = -0.06

@@ -8,6 +8,7 @@ extends Node
 ## Architecture:
 ##  - Pre-baked 720 deg Otto-cycle excitation wavetables (O(1) runtime cost)
 ##    for dual Engine/Induction + Exhaust on-load/off-load layers
+##  - Optional crank-synchronous recordings for the Evo
 ##  - Fixed-length 1D muffler waveguide ring buffer with damped reflection
 ##  - Trapezoidal SVF resonators (zero-delay feedback, coefficients computed
 ##    once per audio buffer outside the sample loop)
@@ -23,6 +24,9 @@ const VOL_LABELS := ["MUTED", "40%", "70%", "100%"]
 const MUFFLER_BUF_SIZE := 256
 const MUFFLER_MASK := 255
 const LUT_SIZE := 512
+const BANK_CYCLES := 16
+const CYCLE_SAMPLES := 1024
+const BANK_SIZE := BANK_CYCLES * CYCLE_SAMPLES
 
 enum VolLevel {
 	MUTED = 0,
@@ -52,6 +56,9 @@ var _cached_audio_spec: CarAudioSpec = null
 var _lut_ex_load := PackedFloat32Array()
 var _lut_ex_coast := PackedFloat32Array()
 var _lut_in_load := PackedFloat32Array()
+var _bank := PackedVector4Array()
+var _bank_cycle := 0
+var _bank_gains := Vector4.ZERO
 
 # Engine / drivetrain synthesis state
 var _otto_phase: float = 0.0
@@ -212,8 +219,37 @@ func _load_prefs(path := PREFS_PATH) -> void:
 		_last_nonzero_vol = clampi(int(cfg.get_value("audio", "last_nonzero", VolLevel.FULL)), VolLevel.LOW, VolLevel.FULL) if muted else volume_level
 
 
+# Four interleaved float32 layers. Missing or damaged data leaves the original
+# procedural voice intact. See tools/bake_evo_audio.py for the offline bake.
+static func _load_bank(path: String) -> PackedVector4Array:
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return PackedVector4Array()
+	var data := FileAccess.get_file_as_bytes(path)
+	if data.size() != BANK_SIZE * 16:
+		return PackedVector4Array()
+	var bank := data.to_vector4_array()
+	var energy := Vector4.ZERO
+	for sample in bank:
+		if not sample.is_finite() or sample.length_squared() > 4.0:
+			return PackedVector4Array()
+		energy += sample * sample
+	if energy[energy.min_axis_index()] < 0.001 * BANK_SIZE:
+		return PackedVector4Array()
+	return bank
+
+
+static func _recording_mix(rpm: float, load_amount: float, engine: float, exhaust: float) -> Vector4:
+	# Match the offline layer order: idle, revs, racing exhaust, induction.
+	var low := smoothstep(1250.0, 2750.0, rpm)
+	var high := smoothstep(3050.0, 4950.0, rpm)
+	var pipe := exhaust * (0.31 + 1.38 * load_amount)
+	var intake := engine * low * (0.14 + 0.95 * load_amount)
+	return Vector4(pipe * sqrt(1.0 - low), pipe * sqrt(low * (1.0 - high)),
+			pipe * sqrt(high), intake)
+
+
 func _ensure_tables(spec: CarSpec) -> CarAudioSpec:
-	var aspec: CarAudioSpec = spec.audio if (spec != null and spec.audio != null) else CarAudioSpec.create_turbo_i4_rally()
+	var aspec: CarAudioSpec = spec.audio if (spec != null and spec.audio != null) else CarAudioSpec.new()
 	if spec != _cached_spec or aspec != _cached_audio_spec or _lut_ex_load.size() != LUT_SIZE:
 		# A car switch must not carry a release hiss or a pop to the next engine.
 		_bov_timer = 0.0
@@ -226,6 +262,9 @@ func _ensure_tables(spec: CarSpec) -> CarAudioSpec:
 		_cut_gain = 1.0
 		_cached_spec = spec
 		_cached_audio_spec = aspec
+		_bank = _load_bank(aspec.recorded_bank) if aspec.cylinder_count == 4 else PackedVector4Array()
+		_bank_cycle = 0
+		_bank_gains = Vector4.ZERO
 		var baked: Dictionary = aspec.bake_tables(LUT_SIZE)
 		_lut_ex_load = baked["exhaust_load"] as PackedFloat32Array
 		_lut_ex_coast = baked["exhaust_coast"] as PackedFloat32Array
@@ -454,6 +493,12 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 		w_wind *= 1.30
 		w_exh *= 0.92
 
+	var hybrid := not _bank.is_empty()
+	var gain_step := Vector4.ZERO
+	if hybrid:
+		var target := _recording_mix(_smooth_rpm, _smooth_load, w_eng, w_exh)
+		gain_step = (target - _bank_gains) / float(frames)
+
 	# Precompute trapezoidal SVF coefficients once per buffer
 	var ex_cut: float = lerpf(aspec.exhaust_cutoff_hz.x, aspec.exhaust_cutoff_hz.y, clampf(0.18 + 0.56 * rpm_01 + 0.34 * _smooth_load, 0.0, 1.0))
 	var c_ex: Vector3 = _svf_coeffs(ex_cut, aspec.exhaust_q)
@@ -545,6 +590,7 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 		_otto_phase += otto_inc * (1.0 + _turbulence * 0.19)
 		if _otto_phase >= 1.0:
 			_otto_phase -= 1.0
+			_bank_cycle = (_bank_cycle + 1) % BANK_CYCLES
 		var firing := int(_otto_phase * aspec.cylinder_count)
 		if firing != _fire_index:
 			_fire_index = firing
@@ -623,6 +669,14 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 		_svf_mechanical.y = 2.0 * v2_m - _svf_mechanical.y
 
 		var mono_drv: float = v1_m * mechanical_gain + (exh_lp + v1_bm * 0.42) * w_exh + (v1_in * (0.45 + 0.55 * _smooth_load)) * w_eng
+		if hybrid:
+			# Address all four loops with the same crank as the cylinder model.
+			# Interpolate pitch and gains through the entire audio block.
+			var pos := (_bank_cycle + _otto_phase) * CYCLE_SAMPLES
+			var j := int(pos)
+			var recorded := _bank[j].lerp(_bank[(j + 1) % BANK_SIZE], pos - j)
+			_bank_gains += gain_step
+			mono_drv = mono_drv * 0.80 + recorded.dot(_bank_gains) * _cut_gain
 
 		# The compressor colours broadband airflow. Pressure and throttle
 		# govern its level, shaft speed moves the centre of the rushing band.

@@ -242,6 +242,63 @@ func _lift_capture(enable_valve: bool) -> Dictionary:
 	return {"active": active, "power": _band_power(_mono(buf), 900.0, 2200.0, 30.0)}
 
 
+func _check_hybrid() -> void:
+	var evo := CarSpec.create_evo8_spec()
+	var bank := RallyAudio._load_bank(evo.audio.recorded_bank)
+	_check(bank.size() == RallyAudio.BANK_SIZE, "Evo recording bank missing")
+	if bank.is_empty():
+		return
+	for layer in 4:
+		var mean := 0.0
+		var diff_power := 0.0
+		for i in bank.size():
+			mean += bank[i][layer]
+			var d: float = bank[i][layer] - bank[i - 1][layer]
+			diff_power += d * d
+		var step := sqrt(diff_power / bank.size())
+		var join := absf(bank[0][layer] - bank[-1][layer])
+		_check(absf(mean / bank.size()) < 0.0001, "Recording DC offset")
+		_check(step > 0.0 and join < 3.0 * step, "Silent or clicking loop %d" % layer)
+
+	# Compare identical RPM and throttle traces. Only the Evo should load
+	# recorded data. A missing file should give the normal procedural voice.
+	var path := evo.audio.recorded_bank
+	var clips: Array[PackedVector2Array] = []
+	for source: String in [path, "", "res://missing_audio_bank.bin"]:
+		evo.audio.recorded_bank = source
+		car.set_car(evo)
+		_reset_audio_state()
+		_silence_tires()
+		var synth := RallyAudio.new()
+		synth.vehicle = car
+		synth._rng.seed = 80
+		var clip := PackedVector2Array()
+		for i in 72:
+			car.motor.rpm = lerpf(1000.0, 7300.0, i / 71.0)
+			car.throttle_in = 1.0 if i < 58 else 0.0
+			clip.append_array(synth.render_frames(368, DT, false))
+		_check_samples_sane(clip, "Evo RPM sweep")
+		_check(synth._bank.is_empty() == (source != path), "Incorrect recording fallback")
+		clips.append(clip)
+		synth.free()
+	_check(clips[1] == clips[2], "Missing recording changed fallback sound")
+	var sum_sq := 0.0
+	var peak_step := 0.0
+	for i in range(1, clips[0].size()):
+		var d := clips[0][i].x - clips[1][i].x
+		sum_sq += d * d
+		peak_step = maxf(peak_step, absf(clips[0][i].x - clips[0][i - 1].x))
+	var difference := sqrt(sum_sq / clips[0].size())
+	print("[Hybrid] sweep difference RMS %.4f, peak step %.4f" % [difference, peak_step])
+	_check(difference > 0.02 and peak_step < 0.25, "Missing hybrid texture or sweep discontinuity")
+	for idx in [0, 1, 0, 2, 0]:
+		car.set_car(CarSpec.create_for_index(idx))
+		audio.render_frames(368, DT, false)
+		_check(audio._bank.is_empty() == (idx != 0), "Evo recording leaked across car switch")
+		if idx != 0:
+			_check(audio._bank_gains == Vector4.ZERO, "Old sample gains survived car switch")
+
+
 func _run() -> void:
 	car = RallyVehicle.new()
 	car.use_external_input = true
@@ -511,6 +568,9 @@ func _run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(prefs))
 	_check(restarted.muted and not restarted.toggle_mute() and restarted.get_volume_label() == "40%", "Muted restart lost 40% volume")
 	restarted.free()
+	audio.muted = false
+	audio.volume_level = RallyAudio.VolLevel.FULL
+	_check_hybrid()
 
 	if not failed:
 		print("=== AUDIO CHECKS PASSED ===")

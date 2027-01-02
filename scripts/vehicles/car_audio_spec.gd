@@ -38,8 +38,8 @@ extends Resource
 @export var body_boom_hz: float = 126.0
 
 # Forced induction, afterfire, gearbox, tires & chassis
-@export var turbo_whistle_gain: float = 0.030
-@export var turbo_freq_hz: Vector2 = Vector2(1150.0, 2450.0)
+@export var turbo_whistle_gain: float = 0.024
+@export var turbo_freq_hz: Vector2 = Vector2(2350.0, 4200.0)
 @export var bov_flutter_gain: float = 0.115
 @export var bov_flutter_hz: Vector2 = Vector2(14.0, 7.0)
 @export var afterfire_gain: float = 0.40
@@ -181,7 +181,7 @@ static func create_boxer4_turbo_rally() -> CarAudioSpec:
 	a.exhaust_cutoff_hz = Vector2(200.0, 1260.0)
 	a.muffler_delay_ms = 3.45
 	a.body_boom_hz = 108.0
-	a.turbo_whistle_gain = 0.032
+	a.turbo_whistle_gain = 0.025
 	a.bov_flutter_gain = 0.12
 	return a
 
@@ -196,7 +196,7 @@ static func create_inline3_turbo_rally4() -> CarAudioSpec:
 	a.ignition_width = 0.088
 	a.exhaust_cutoff_hz = Vector2(220.0, 1460.0)
 	a.muffler_delay_ms = 2.65
-	a.turbo_whistle_gain = 0.034
+	a.turbo_whistle_gain = 0.026
 	a.bov_flutter_gain = 0.105
 	return a
 

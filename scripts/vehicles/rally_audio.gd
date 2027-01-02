@@ -63,7 +63,10 @@ var _bank_gains := Vector4.ZERO
 # Engine / drivetrain synthesis state
 var _otto_phase: float = 0.0
 var _svf_turbo := Vector2.ZERO
+var _svf_turbo_low := Vector2.ZERO
 var _turbo_flow := 0.0
+var _rec_lp1: float = 0.0
+var _rec_lp2: float = 0.0
 var _last_flame := false
 var _pop_rise := 0.0
 var _cut_gain := 1.0
@@ -240,10 +243,13 @@ static func _load_bank(path: String) -> PackedVector4Array:
 
 static func _recording_mix(rpm: float, load_amount: float, engine: float, exhaust: float) -> Vector4:
 	# Match the offline layer order: idle, revs, racing exhaust, induction.
-	var low := smoothstep(1250.0, 2750.0, rpm)
-	var high := smoothstep(3050.0, 4950.0, rpm)
-	var pipe := exhaust * (0.31 + 1.38 * load_amount)
-	var intake := engine * low * (0.14 + 0.95 * load_amount)
+	# Taper the recorded induction layer at high RPM so 2.5x pitch-stretching
+	# does not pull broadband intake noise into a 3-6 kHz vacuum whine.
+	var low: float = smoothstep(1250.0, 2750.0, rpm)
+	var high: float = smoothstep(3050.0, 4950.0, rpm)
+	var pipe: float = exhaust * (0.28 + 1.12 * load_amount)
+	var intake_band: float = low * (1.0 - 0.72 * smoothstep(3600.0, 6200.0, rpm))
+	var intake: float = engine * intake_band * (0.08 + 0.40 * load_amount)
 	return Vector4(pipe * sqrt(1.0 - low), pipe * sqrt(low * (1.0 - high)),
 			pipe * sqrt(high), intake)
 
@@ -254,6 +260,10 @@ func _ensure_tables(spec: CarSpec) -> CarAudioSpec:
 		# A car switch must not carry a release hiss or a pop to the next engine.
 		_bov_timer = 0.0
 		_turbo_flow = 0.0
+		_svf_turbo = Vector2.ZERO
+		_svf_turbo_low = Vector2.ZERO
+		_rec_lp1 = 0.0
+		_rec_lp2 = 0.0
 		_prev_boost = 0.0
 		_last_flame = false
 		_backfire_env = 0.0
@@ -338,12 +348,15 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 		load_raw = clampf(load_raw + 0.14 * (boost_bar / spec.max_boost_bar), 0.0, 1.0)
 	_smooth_load = lerpf(_smooth_load, load_raw, 1.0 - exp(-dt_ctrl / 0.03))
 
-	# Blow-off valve flutter trigger on throttle lift off boost
+	# Blow-off valve flutter trigger on genuine throttle lift off boost;
+	# snap shut when throttle re-opens so hiss never layers over launches.
 	if aspec.bov_flutter_gain > 0.0 and spec.max_boost_bar > 0.0:
-		if _prev_throttle >= 0.50 and throttle < 0.45 and _prev_boost > 0.35:
+		if _prev_throttle >= 0.50 and throttle < 0.28 and _prev_boost > 0.35:
 			_bov_timer = 0.36
 			_bov_peak_boost = clampf(_prev_boost / spec.max_boost_bar, 0.35, 1.0)
 			_bov_phase = 0.0
+		elif throttle > 0.52 and _bov_timer > 0.0:
+			_bov_timer = maxf(0.0, _bov_timer - dt_ctrl * 6.0)
 	_prev_throttle = throttle
 	_prev_boost = boost_bar
 
@@ -411,8 +424,11 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 
 		if surf == "tarmac":
 			hum_target += 0.25 * load_factor * speed_hum_gate
-			var rub: float = smoothstep(0.62, 0.90, demand) * smoothstep(0.30, 1.55, slip_mps) * load_factor * aspec.tire_scrub_gain
-			var sq: float = clampf(smoothstep(0.82, 0.97, demand) * smoothstep(1.05, 3.8, slip_mps) * load_factor * abs_boost, 0.0, 1.25)
+			var f_len: float = tire.force.length()
+			var lat_share: float = absf(tire.force.y) / maxf(f_len, 1.0) if f_len > 20.0 else 0.0
+			var launch_gate: float = lerpf(0.30 + 0.70 * smoothstep(10.0, 38.0, spd_kmh), 1.0, lat_share)
+			var rub: float = smoothstep(0.62, 0.90, demand) * smoothstep(0.30, 1.55, slip_mps) * load_factor * aspec.tire_scrub_gain * (1.0 + 0.28 * (1.0 - launch_gate))
+			var sq: float = clampf(smoothstep(0.82, 0.97, demand) * smoothstep(1.05, 3.8, slip_mps) * load_factor * abs_boost * launch_gate, 0.0, 1.25)
 			scrub_target = maxf(scrub_target, rub)
 			var w_energy: float = maxf(tire.slip_power_w, 0.0) + sq * 500.0
 			if is_left:
@@ -505,9 +521,10 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 	var c_boom: Vector3 = _svf_coeffs(aspec.body_boom_hz, 2.0)
 	var in_freq: float = lerpf(aspec.intake_freq_hz.x, aspec.intake_freq_hz.y, rpm_01)
 	var c_in: Vector3 = _svf_coeffs(in_freq, aspec.intake_q)
-	var c_mechanical := _svf_coeffs(lerpf(1560.0, 2260.0, rpm_01), 1.2)
-	var mechanical_gain := w_eng * (0.18 + 0.38 * rpm_01)
-	var c_bov: Vector3 = _svf_coeffs(1500.0, 1.45)
+	var c_mechanical: Vector3 = _svf_coeffs(lerpf(1560.0, 2260.0, rpm_01), 2.2)
+	var mechanical_gain: float = w_eng * (0.10 + 0.18 * rpm_01)
+	var bov_prog: float = clampf(1.0 - (_bov_timer / 0.36), 0.0, 1.0) if _bov_timer > 0.0 else 0.0
+	var c_bov: Vector3 = _svf_coeffs(lerpf(1860.0, 1180.0, bov_prog), 2.25)
 	var c_hum: Vector3 = _svf_coeffs(215.0, 4.2)
 	var c_scrub: Vector3 = _svf_coeffs(310.0 + 150.0 * clampf(_env_scrub, 0.0, 1.0), 3.2)
 
@@ -533,6 +550,8 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 	var a_dirt_lp: float = 1.0 - exp(-TAU * 210.0 * inv_sr)
 	var a_wind_lp: float = 1.0 - exp(-TAU * lerpf(280.0, 1180.0, spd_01) * inv_sr)
 	var a_muf_lp: float = 1.0 - exp(-TAU * 1650.0 * inv_sr)
+	var rec_cut_hz: float = clampf(lerpf(1150.0, 2150.0, _smooth_load) - 340.0 * smoothstep(0.62, 1.0, rpm_01), 850.0, 2400.0)
+	var a_rec_lp: float = 1.0 - exp(-TAU * rec_cut_hz * inv_sr)
 	var dc_r: float = exp(-TAU * 18.0 * inv_sr)
 
 	# Waveguide delay in samples (clamped within 256-sample ring buffer)
@@ -542,21 +561,25 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 	# Engine cycle frequency (720 deg Otto cycle = RPM / 120 Hz)
 	var otto_inc := prev_rpm * inv_sr / 120.0
 	var rpm_step := (_smooth_rpm - prev_rpm) * inv_sr / (120.0 * frames)
-	var turbo_norm := clampf(vehicle.motor.spool, 0.0, 1.0)
-	var turbo_freq := lerpf(aspec.turbo_freq_hz.x, aspec.turbo_freq_hz.y, turbo_norm)
-	var c_turbo := _svf_coeffs(turbo_freq, 1.45 + turbo_norm * 1.3)
-	var pressure := clampf(boost_bar / maxf(spec.max_boost_bar, 0.01), 0.0, 1.0)
-	var air_target := turbo_norm * (0.2 * turbo_norm + 0.8 * pressure) * throttle
-	_turbo_flow = lerpf(_turbo_flow, air_target, 1.0 - exp(-dt_ctrl / 0.070))
-	var air_gain := _turbo_flow * aspec.turbo_whistle_gain * (3.5 if cam_mode == 2 else 2.65) if spec.max_boost_bar > 0.0 else 0.0
-	var induction := _smooth_load * (0.42 + rpm_01 * 0.84)
-	var turbulence_gain := 0.20 + 0.75 * _smooth_load
+	var turbo_norm: float = clampf(vehicle.motor.spool, 0.0, 1.0)
+	var turbo_freq: float = lerpf(aspec.turbo_freq_hz.x, aspec.turbo_freq_hz.y, turbo_norm)
+	var c_turbo: Vector3 = _svf_coeffs(turbo_freq, 2.3 + turbo_norm * 1.0)
+	var c_turbo_low: Vector3 = _svf_coeffs(lerpf(380.0, 740.0, turbo_norm), 1.15)
+	var pressure: float = clampf(boost_bar / maxf(spec.max_boost_bar, 0.01), 0.0, 1.0)
+	var air_target: float = turbo_norm * (0.2 * turbo_norm + 0.8 * pressure) * throttle
+	var spool_surge: float = maxf(air_target - _turbo_flow, 0.0)
+	_turbo_flow = lerpf(_turbo_flow, air_target, 1.0 - exp(-dt_ctrl / 0.075))
+	var flow_shaped: float = clampf(_turbo_flow + spool_surge * 0.45, 0.0, 1.25)
+	var air_gain: float = flow_shaped * aspec.turbo_whistle_gain * (2.85 if cam_mode == 2 else 2.45) if spec.max_boost_bar > 0.0 else 0.0
+	var induction: float = _smooth_load * (0.18 + rpm_01 * 0.30)
+	var turbulence_gain: float = 0.12 + 0.34 * _smooth_load
 	var a_fire := 1.0 - exp(-inv_sr / 0.0006)
 	var a_turbulence := 1.0 - exp(-TAU * 125.0 * inv_sr)
 	var a_cut := 1.0 - exp(-inv_sr / 0.0018)
 	var a_pop := 1.0 - exp(-inv_sr / 0.0025)
 	var gear_inc: float = gear_freq * inv_sr
 	var tc_or_launch_cut: bool = (vehicle.launch_held or vehicle.torque_cut > 0.25) and throttle > 0.25
+	var redline_cut: bool = rpm >= (spec.redline_rpm - 115.0) and throttle > 0.35 and not cut_active
 	var burble_eligible: bool = throttle < 0.08 and rpm > spec.idle_rpm + 900.0 and aspec.overrun_burble > 0.0
 
 	var load_step := (_smooth_load - prev_load) / frames
@@ -583,11 +606,11 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 		var pink := (_pink_b0 + _pink_b1 + _pink_b2 + white * 0.1848) * 0.18
 		_roughness += (white - _roughness) * a_rough
 
-		# Interpolate revs across the block. Slight cycle-to-cycle variation
-		# leaves the firing order intact without repeating the exact same pulse.
+		# Interpolate revs across the block. Subtle cycle-to-cycle variation
+		# leaves the firing order intact without smearing upper harmonics.
 		otto_inc += rpm_step
 		_turbulence += (white - _turbulence) * a_turbulence
-		_otto_phase += otto_inc * (1.0 + _turbulence * 0.19)
+		_otto_phase += otto_inc * (1.0 + _turbulence * 0.032)
 		if _otto_phase >= 1.0:
 			_otto_phase -= 1.0
 			_bank_cycle = (_bank_cycle + 1) % BANK_CYCLES
@@ -602,21 +625,25 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 		var frac := idx - i0
 		var ex_on := lerpf(_lut_ex_load[i0], _lut_ex_load[i1], frac)
 		var ex_off := lerpf(_lut_ex_coast[i0], _lut_ex_coast[i1], frac)
-		var in_sig := lerpf(_lut_in_load[i0], _lut_in_load[i1], frac)
-		in_sig += pink * induction * (0.75 + absf(in_sig))
+		var in_base: float = lerpf(_lut_in_load[i0], _lut_in_load[i1], frac)
+		var in_sig: float = in_base + pink * induction * (0.75 + absf(in_base))
 
 		prev_load += load_step
 		var ex_mix := ex_off * aspec.off_load_gain * (1.0 - prev_load) + ex_on * aspec.on_load_gain * prev_load
-		var cut_target := 0.25 if cut_active else 1.0
-		if tc_or_launch_cut and not cut_active:
-			_lim_phase += 29.0 * inv_sr
+		var cut_target: float = 0.22 if cut_active else 1.0
+		if (tc_or_launch_cut or redline_cut) and not cut_active:
+			var lim_hz: float = (27.0 if tc_or_launch_cut else 18.5) * (1.0 + 0.14 * _turbulence)
+			_lim_phase += lim_hz * inv_sr
 			if _lim_phase >= 1.0:
 				_lim_phase -= 1.0
-			if _lim_phase > 0.55:
-				cut_target = 0.22
+				if aspec.afterfire_gain > 0.0 and _rng.randf() < (0.34 if vehicle.launch_held else 0.24):
+					_burble_env = maxf(_burble_env, _rng.randf_range(0.35, 0.78) * aspec.afterfire_gain)
+			if _lim_phase > (0.54 if tc_or_launch_cut else 0.48):
+				cut_target = 0.14
 		_cut_gain += (cut_target - _cut_gain) * a_cut
 		ex_mix *= _cut_gain * (_combustion + turbulence_gain * pink)
-		ex_mix += _turbulence * (0.45 + prev_load * 0.75) * _cut_gain
+		ex_mix += _turbulence * (0.16 + prev_load * 0.28) * _cut_gain
+		ex_mix += 0.14 * ex_mix * absf(ex_mix)
 
 		# Pressure pulses travel through the same pipe and body as the engine.
 		if burble_eligible and _rng.randf() < 6.0 * inv_sr * rpm_01:
@@ -660,33 +687,45 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 		_svf_in.y = 2.0 * v2_in - _svf_in.y
 
 		# Short combustion and valve transients add mechanical texture under
-		# load. Keep this layer coupled to the cylinder events and hood mix.
-		var metal := white * (0.09 + absf(ex_on) * (0.4 + prev_load)) * _cut_gain
+		# load, gated tightly to firing pulses so no 2 kHz hiss lingers between them.
+		var pulse_gate: float = maxf(ex_on, 0.0)
+		var metal: float = (pink * 0.80 + white * 0.25) * (0.02 + 0.85 * pulse_gate * pulse_gate * (0.35 + 0.65 * prev_load)) * _cut_gain
 		var v3_m := metal - _svf_mechanical.y
 		var v1_m := c_mechanical.z * (_svf_mechanical.x + c_mechanical.x * v3_m)
 		var v2_m := _svf_mechanical.y + c_mechanical.x * v1_m
 		_svf_mechanical.x = 2.0 * v1_m - _svf_mechanical.x
 		_svf_mechanical.y = 2.0 * v2_m - _svf_mechanical.y
 
-		var mono_drv: float = v1_m * mechanical_gain + (exh_lp + v1_bm * 0.42) * w_exh + (v1_in * (0.45 + 0.55 * _smooth_load)) * w_eng
+		var mono_drv: float = v1_m * mechanical_gain + (exh_lp + v1_bm * 0.50) * w_exh + (v1_in * (0.48 + 0.52 * _smooth_load)) * w_eng
 		if hybrid:
-			# Address all four loops with the same crank as the cylinder model.
-			# Interpolate pitch and gains through the entire audio block.
-			var pos := (_bank_cycle + _otto_phase) * CYCLE_SAMPLES
-			var j := int(pos)
-			var recorded := _bank[j].lerp(_bank[(j + 1) % BANK_SIZE], pos - j)
+			# Address all four loops with the same crank as the cylinder model,
+			# then pass through a dynamic 2-pole LP to tame high-RPM noise stretching.
+			var pos: float = (_bank_cycle + _otto_phase) * CYCLE_SAMPLES
+			var j: int = int(pos)
+			var recorded: Vector4 = _bank[j].lerp(_bank[(j + 1) % BANK_SIZE], pos - float(j))
 			_bank_gains += gain_step
-			mono_drv = mono_drv * 0.80 + recorded.dot(_bank_gains) * _cut_gain
+			var rec_raw: float = recorded.dot(_bank_gains)
+			_rec_lp1 += (rec_raw - _rec_lp1) * a_rec_lp
+			_rec_lp2 += (_rec_lp1 - _rec_lp2) * a_rec_lp
+			mono_drv = mono_drv * 0.94 + _rec_lp2 * _cut_gain
 
-		# The compressor colours broadband airflow. Pressure and throttle
-		# govern its level, shaft speed moves the centre of the rushing band.
+		# Two-band pressurized turbo induction: warm airbox draw (380-740 Hz)
+		# plus subtle upper impeller sheen (2350-4200 Hz), pulsed by intake draw.
 		if air_gain > 0.0001:
-			var v3_air := white - _svf_turbo.y
-			var v1_air := c_turbo.z * (_svf_turbo.x + c_turbo.x * v3_air)
-			var v2_air := _svf_turbo.y + c_turbo.x * v1_air
+			var in_pulse: float = 0.78 + 0.34 * maxf(in_base, 0.0)
+			var air_lo_in: float = pink * in_pulse
+			var v3_tlo: float = air_lo_in - _svf_turbo_low.y
+			var v1_tlo: float = c_turbo_low.z * (_svf_turbo_low.x + c_turbo_low.x * v3_tlo)
+			var v2_tlo: float = _svf_turbo_low.y + c_turbo_low.x * v1_tlo
+			_svf_turbo_low.x = 2.0 * v1_tlo - _svf_turbo_low.x
+			_svf_turbo_low.y = 2.0 * v2_tlo - _svf_turbo_low.y
+			var air_hi_in: float = (pink * 0.80 + white * 0.22) * in_pulse
+			var v3_air: float = air_hi_in - _svf_turbo.y
+			var v1_air: float = c_turbo.z * (_svf_turbo.x + c_turbo.x * v3_air)
+			var v2_air: float = _svf_turbo.y + c_turbo.x * v1_air
 			_svf_turbo.x = 2.0 * v1_air - _svf_turbo.x
 			_svf_turbo.y = 2.0 * v2_air - _svf_turbo.y
-			mono_drv += v1_air * air_gain
+			mono_drv += (v1_tlo * 1.15 + v1_air * 0.42) * air_gain
 
 
 		if _bov_timer > 0.0:
@@ -696,21 +735,21 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 			_bov_phase += flut_hz * inv_sr
 			if _bov_phase >= 1.0:
 				_bov_phase -= 1.0
-			var vent := (1.0 - bov_t) * minf(1.0, bov_t * 22.0)
-			var flut := (0.88 + 0.12 * sin(_bov_phase * TAU)) * vent * _bov_peak_boost
-			var v3_bv: float = white - _svf_bov.y
+			var vent: float = (1.0 - bov_t) * minf(1.0, bov_t * 24.0)
+			var flut: float = (0.28 + 0.72 * pow(0.5 + 0.5 * sin(_bov_phase * TAU), 1.75)) * vent * _bov_peak_boost
+			var v3_bv: float = (pink * 0.60 + white * 0.52) - _svf_bov.y
 			var v1_bv: float = c_bov.z * (_svf_bov.x + c_bov.x * v3_bv)
 			var v2_bv: float = _svf_bov.y + c_bov.x * v1_bv
 			_svf_bov.x = 2.0 * v1_bv - _svf_bov.x
 			_svf_bov.y = 2.0 * v2_bv - _svf_bov.y
-			mono_drv += v1_bv * flut * aspec.bov_flutter_gain * 2.15
+			mono_drv += v1_bv * flut * aspec.bov_flutter_gain * 2.25
 
 		# Clutch-coupled rally gearbox whine
 		if _env_whine > 0.0005:
 			_gear_phase += gear_inc
 			if _gear_phase >= 1.0:
 				_gear_phase -= 1.0
-			var gb_wave := sin(_gear_phase * TAU) * (0.22 + 0.24 * pink)
+			var gb_wave: float = (sin(_gear_phase * TAU) * 0.36 + sin(_gear_phase * TAU * 2.0) * 0.11) * (0.82 + 0.26 * pink)
 			mono_drv += gb_wave * _env_whine * w_gb
 
 		var out_l: float = mono_drv
@@ -742,10 +781,11 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 			out_l += sc_out * (_env_pan_l * 2.0)
 			out_r += sc_out * (_env_pan_r * 2.0)
 
-		# Different tyre resonances share the tread noise. No periodic oscillator.
+		# Different tyre resonances share grained tread noise. No periodic oscillator.
 		var sq_tot: float = 0.0
+		var sq_grain: float = 1.0 + 0.42 * clampf(_roughness * 3.2, -0.65, 0.75)
 		if sq_f_on:
-			var ex_f := white * 0.66 + pink * 0.54
+			var ex_f: float = (white * 0.65 + pink * 0.55) * sq_grain
 			var v3_sf1: float = ex_f - _svf_sq_f1.y
 			var v1_sf1: float = c_sq_f1.z * (_svf_sq_f1.x + c_sq_f1.x * v3_sf1)
 			var v2_sf1: float = _svf_sq_f1.y + c_sq_f1.x * v1_sf1
@@ -760,7 +800,7 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 			sq_tot += _squeal_lp_f * _env_sq_f * 0.165
 
 		if sq_r_on:
-			var ex_r := white * 0.58 + pink * 0.66
+			var ex_r: float = (white * 0.57 + pink * 0.66) * sq_grain
 			var v3_sr1: float = ex_r - _svf_sq_r1.y
 			var v1_sr1: float = c_sq_r1.z * (_svf_sq_r1.x + c_sq_r1.x * v3_sr1)
 			var v2_sr1: float = _svf_sq_r1.y + c_sq_r1.x * v1_sr1
@@ -775,7 +815,7 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 			sq_tot += _squeal_lp_r * _env_sq_r * 0.165
 
 		if sq_tot != 0.0:
-			sq_tot *= w_tire
+			sq_tot = 0.45 * tanh(sq_tot * 2.40) * w_tire
 			out_l += sq_tot * (_env_pan_l * 2.0)
 			out_r += sq_tot * (_env_pan_r * 2.0)
 
@@ -844,17 +884,18 @@ func render_frames(frames: int, delta: float, push_to_playback: bool = true) -> 
 			out_l += _wind_lp_l * wind_gain
 			out_r += _wind_lp_r * wind_gain
 
-		# 18 Hz stereo DC blocker
-		var dc_l: float = out_l - _dc_x_l + dc_r * _dc_y_l
-		_dc_x_l = out_l
+		# Soft tanh limiter preserving headroom (<= 0.68), followed by 18 Hz
+		# stereo DC blocker so asymmetric ignition limiting cannot leave DC offset.
+		var sat_l: float = 0.68 * tanh(out_l * 1.15)
+		var sat_r: float = 0.68 * tanh(out_r * 1.15)
+		var dc_l: float = sat_l - _dc_x_l + dc_r * _dc_y_l
+		_dc_x_l = sat_l
 		_dc_y_l = dc_l
-		var dc_r_out: float = out_r - _dc_x_r + dc_r * _dc_y_r
-		_dc_x_r = out_r
+		var dc_r_out: float = sat_r - _dc_x_r + dc_r * _dc_y_r
+		_dc_x_r = sat_r
 		_dc_y_r = dc_r_out
-
-		# Soft tanh limiter preserving headroom (<= 0.68)
-		var final_l: float = 0.68 * tanh(dc_l * 1.15) * vol_gain
-		var final_r: float = 0.68 * tanh(dc_r_out * 1.15) * vol_gain
+		var final_l: float = clampf(dc_l, -0.70, 0.70) * vol_gain
+		var final_r: float = clampf(dc_r_out, -0.70, 0.70) * vol_gain
 		last_stereo = Vector2(final_l, final_r)
 		last_sample = (final_l + final_r) * 0.5
 		if push_to_playback:

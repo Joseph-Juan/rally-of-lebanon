@@ -48,6 +48,11 @@ func _reset_audio_state() -> void:
 	audio._prev_throttle = 0.0
 	audio._prev_boost = 0.0
 	audio._turbo_flow = 0.0
+	audio._svf_turbo = Vector2.ZERO
+	audio._svf_turbo_low = Vector2.ZERO
+	audio._rec_lp1 = 0.0
+	audio._rec_lp2 = 0.0
+	audio._cut_gain = 1.0
 	audio._pop_rise = 0.0
 	audio._last_flame = false
 	audio._front_slip = 0.0
@@ -297,6 +302,110 @@ func _check_hybrid() -> void:
 		_check(audio._bank.is_empty() == (idx != 0), "Evo recording leaked across car switch")
 		if idx != 0:
 			_check(audio._bank_gains == Vector4.ZERO, "Old sample gains survived car switch")
+
+
+func _check_launch_no_vacuum() -> void:
+	# 1. High-boost anti-vacuum spectral balance (Evo at 5800 RPM, full boost)
+	car.set_car(CarSpec.create_for_index(0))
+	_reset_audio_state()
+	_silence_tires()
+	car.motor.rpm = 5800.0
+	audio._smooth_rpm = 5800.0
+	car.throttle_in = 1.0
+	audio._smooth_load = 1.0
+	car.motor.spool = 1.0
+	car.motor.boost_bar = 1.45
+	var boost_buf: PackedVector2Array = _capture_settled(6000, 8192)
+	_check_samples_sane(boost_buf, "evo_full_boost")
+	var boost_m: PackedFloat32Array = _mono(boost_buf)
+	var core_e: float = _band_power(boost_m, 80.0, 900.0, 20.0)
+	var vac_e: float = _band_power(boost_m, 1500.0, 4500.0, 40.0)
+	var vac_ratio: float = vac_e / maxf(core_e, 1e-12)
+	print("[Launch] 5800 rpm 1.45b vac/core ratio=%.4f (1500-4500 vs 80-900 Hz)" % vac_ratio)
+	_check(vac_ratio < 0.020, "High-boost vacuum band too loud relative to core engine (%.4f >= 0.020)" % vac_ratio)
+
+	# 2. Handbrake free-rev redline limiter chatter (no frozen monotone drone)
+	_reset_audio_state()
+	_silence_tires()
+	car.motor.rpm = 7455.0
+	audio._smooth_rpm = 7455.0
+	car.throttle_in = 1.0
+	audio._smooth_load = 0.90
+	car.launch_held = false
+	car.motor.cut_left = 0.0
+	var lim_buf: PackedVector2Array = _capture_settled(6000, 16384)
+	_check_samples_sane(lim_buf, "evo_redline_limiter")
+	var lim_m: PackedFloat32Array = _mono(lim_buf)
+	var min_win: float = INF
+	var max_win: float = 0.0
+	var win_size: int = 512
+	var off: int = 0
+	while off + win_size <= lim_m.size():
+		var s2: float = 0.0
+		for wi in win_size:
+			var sample_v: float = lim_m[off + wi]
+			s2 += sample_v * sample_v
+		var w_rms: float = sqrt(s2 / float(win_size))
+		min_win = minf(min_win, w_rms)
+		max_win = maxf(max_win, w_rms)
+		off += win_size
+	var mod_ratio: float = max_win / maxf(min_win, 1e-5)
+	print("[Limiter] 7455 rpm window RMS min=%.4f max=%.4f (%.2fx)" % [min_win, max_win, mod_ratio])
+	_check(mod_ratio > 1.55, "Redline limiter did not pulsate (ratio=%.2f <= 1.55)" % mod_ratio)
+
+	# 3. BOV fast cancellation on re-throttle
+	_reset_audio_state()
+	_silence_tires()
+	car.motor.rpm = 4800.0
+	audio._smooth_rpm = 4800.0
+	car.throttle_in = 1.0
+	car.motor.boost_bar = 1.2
+	audio.render_frames(368, DT, false)
+	car.throttle_in = 0.0
+	car.motor.boost_bar = 0.0
+	audio.render_frames(368, DT, false)
+	var bov_after_lift: float = audio._bov_timer
+	_check(bov_after_lift > 0.2, "BOV did not trigger on lift off 1.2 bar (timer=%.3f)" % bov_after_lift)
+	car.throttle_in = 1.0
+	for bi in 7:
+		audio.render_frames(372, DT, false)
+	print("[BOV] timer after lift=%.3fs, after ~60ms re-throttle=%.3fs" % [bov_after_lift, audio._bov_timer])
+	_check(audio._bov_timer == 0.0, "BOV failed to snap shut on re-throttle (timer=%.3f)" % audio._bov_timer)
+
+	# 4. Standing-launch longitudinal wheelspin vs high-speed lateral slide squeal gating
+	var quiet_evo := CarSpec.create_for_index(0)
+	quiet_evo.audio = CarAudioSpec.create_turbo_i4_rally()
+	quiet_evo.audio.engine_gain = 0.0
+	quiet_evo.audio.exhaust_gain = 0.0
+	quiet_evo.audio.gearbox_whine_gain = 0.0
+	quiet_evo.audio.turbo_whistle_gain = 0.0
+	quiet_evo.audio.bov_flutter_gain = 0.0
+	car.set_car(quiet_evo)
+
+	_reset_audio_state()
+	car.speed_mps = 3.33
+	car.speed_kmh = 12.0
+	var roll_ref: float = _band_power(_mono(_capture_settled(6000, 8192)), 250.0, 650.0, 25.0)
+	for i in 4:
+		car.tires[i].force = Vector2(3680.0, 0.0)
+		car.tires[i].scrub = 4.5
+		car.tires[i].slip_power_w = 16560.0
+	var launch_m: PackedFloat32Array = _mono(_capture_settled(6000, 8192))
+	var launch_mid: float = _band_power(launch_m, 250.0, 650.0, 25.0)
+	var launch_hi: float = _band_power(launch_m, 900.0, 2400.0, 40.0)
+
+	_reset_audio_state()
+	car.speed_mps = 25.0
+	car.speed_kmh = 90.0
+	for i in 4:
+		car.tires[i].force = Vector2(0.0, 3680.0)
+		car.tires[i].scrub = 4.5
+		car.tires[i].slip_power_w = 16560.0
+	var lat_hi: float = _band_power(_mono(_capture_settled(6000, 8192)), 900.0, 2400.0, 40.0)
+	var gate_ratio: float = launch_hi / maxf(lat_hi, 1e-12)
+	print("[LaunchTire] 900-2400 Hz launch/lat=%.3f, launch mid/roll=%.2fx" % [gate_ratio, launch_mid / maxf(roll_ref, 1e-12)])
+	_check(gate_ratio < 0.35, "Standing launch wheelspin squeal too loud vs lateral slide (%.3f >= 0.35)" % gate_ratio)
+	_check(launch_mid > roll_ref * 2.5, "Standing launch rubber scrub lost 250-650 Hz bite")
 
 
 func _run() -> void:
@@ -571,6 +680,7 @@ func _run() -> void:
 	audio.muted = false
 	audio.volume_level = RallyAudio.VolLevel.FULL
 	_check_hybrid()
+	_check_launch_no_vacuum()
 
 	if not failed:
 		print("=== AUDIO CHECKS PASSED ===")

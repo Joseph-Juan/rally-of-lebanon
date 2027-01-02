@@ -5,11 +5,31 @@
 ## Current Status
 - **Status:** `RELEASED — WAITING FOR PLAYER FEEDBACK`
 - **Current Owner:** `Unassigned (either Antigravity or ChatGPT may pick up)`
-- **Last Updated** 2027-01-02 by Codex
-- **Playable release on main** `v0.20`, build 26, `432273b` merged as `e259636`
-- **Active WIP** None. Retained `wip/v0.20-evo-hybrid`.
+- **Last Updated** 2027-01-02 by Antigravity
+- **Playable release on main** `v0.20.1`, build 27, `cac6b43` merged as `e9d4b66`
+- **Active WIP** None. Retained `wip/v0.20.1-audio-refinement`.
 
-## Current priority — listen to the Evo hybrid before expanding to more cars
+## Current priority — v0.20.1 rally audio refinement (eliminated boost/launch vacuum hiss)
+
+- Update via **Start / Esc → Install Cloud Update** (`version.json` build `27`). Only audio synthesis, `CarAudioSpec` turbo sheen defaults, `verify_audio.gd`, and release metadata changed. Zero changes to handling, controls, `Powertrain`, `RallyVehicle`, `CREDITS.md`, or `assets/audio/evo_i4.bin`.
+- **Root causes of the `v0.20` "vacuum sound" on handbrake + full gas → launch:**
+  1. Boost-coupled `1.15–2.45 kHz` broadband white-noise bandpass (`_svf_turbo`) jumped from near-silent at hold (`0.01 bar`) to `RMS 0.0304` (`HF_diff_RMS 0.0148`) on launch (`1.45 bar`).
+  2. Crank-synchronous `2.2–2.76x` pitch-shifting pulled `evo_i4.bin` Layer 3's 64.2% non-harmonic broadband air noise into a `2.4–7 kHz` whine with no low-pass filtering, smeared further by `±3.5%` 125 Hz crank FM warble (`0.19`).
+  3. Holding handbrake + full gas parked `Powertrain` at a steady `7,457 RPM` equilibrium (`launch_held` only engages on foot brake `L2`), producing an unmodulated drone instead of redline limiter chatter.
+  4. Continuous `1.56–2.26 kHz` `Q=1.2` white-noise `_svf_mechanical` hiss plus a `360 ms` `88%` unmodulated `1500 Hz` BOV vent that never closed on re-throttle.
+  5. Standing-launch longitudinal wheelspin triggered full `835–1500 Hz` tire squeal from `0 km/h`.
+- **DSP improvements (`scripts/vehicles/rally_audio.gd`, `scripts/vehicles/car_audio_spec.gd`):**
+  - Replaced single `1.15–2.45 kHz` white-noise turbo band with intake-pulsed two-band airflow: warm `380–740 Hz` airbox draw + subtle `2.35–4.2 kHz` upper impeller sheen (`turbo_whistle_gain 0.030 → 0.024`; presets `Boxer-4 0.025`, `I3 0.026`).
+  - Added a dynamic 2-pole anti-hiss LP (`1150–2150 Hz`, tapering `-340 Hz` above `62%` RPM span) on the hybrid recorded bank, tapered high-RPM recorded induction, tightened crank FM warble (`0.19 → 0.032`), added warm exhaust saturation (`0.14 * ex_mix * absf(ex_mix)`), and gated mechanical texture tightly to firing pulses.
+  - Added `18.5 Hz` redline rev-limiter chatter (above `redline_rpm - 115`) with occasional muffled exhaust pops, shaped rally BOV surge flutter (`1860 → 1180 Hz` sweep, genuine lift `< 0.28`, snaps shut on re-throttle `> 0.52`), enriched helical gearbox harmonics, added zero-mean `sq_grain` + `0.45 * tanh(sq_tot * 2.40)` rubber saturation on tire squeal, and gated low-speed longitudinal wheelspin toward low-mid scrub bite (`250–650 Hz`).
+  - Moved the 18 Hz stereo DC blocker after the `0.68 * tanh(out * 1.15)` soft limiter (with `±0.70` clamp) so asymmetric ignition clipping cannot introduce DC offset.
+- **Verification (Linux Godot 4.8.stable headless, 120 Hz):**
+  - Editor import, `verify_audio.gd` (with four new launch/vacuum checks), `verify_simulation.gd` (`build=27 ver=v0.20.1`), `measure_evo`, `measure_maneuvers`, `measure_turn_one`, `verify_bumps`, `verify_suspension`, `verify_powertrain`, `verify_braking`, `verify_updater`, `verify_recovery`, and headless `run_benchmark` all exited `0` with zero `ERROR:` lines. (Known intermittent 2-object exit warning in `verify_audio` / `run_benchmark`. Note: `tools/validate_driving.py --headless` stopped on a pre-existing line-69 regex mismatch for `verify_updater.log` after all checks up to and including `verify_updater` passed; `verify_recovery` and headless `run_benchmark` were run directly.)
+  - Key audio before → after: `5800 RPM @ 1.45 bar` `1500–4500 / 80–900 Hz` ratio `0.0559 → 0.0098`; compressor RMS `0.0202 → 0.0059` (`tone_ratio 0.00027`); `7455 RPM` redline limiter window RMS `0.0521–0.2419` (`4.64×`); BOV lift `3.59×`, re-throttle close `0.000 s` after `~60 ms`; launch vs lateral `900–2400 Hz` tire ratio `0.118`; front vs rear squeal `910/974 Hz` vs `670/813 Hz` (crest `20.17`, scrub hiss `0.1%`); hybrid sweep diff `0.0670` (peak step `0.0608`).
+  - Physics parity unchanged: Evo `0–60 mph 4.55 s`, `60–0 mph 33.63 m`, `skidpad 0.961 g`, `1/4 mi 13.169 s @ 105.99 mph`, `slalom 89.51 km/h`, `lane change 79.07 km/h`.
+- **Player checks to ask for:** (1) Hold handbrake (`Square`) + full gas (`R2`) then release to launch — confirm the vacuum sound is gone and redline limiter chatters cleanly; (2) Full-boost pulls and lift-offs across Chase / Hood / Bumper views (listen for the warmer spool draw, rally BOV flutter, and fast close when back on throttle); (3) Low-speed launch traction bite vs high-speed cornering tire squeal; (4) All three cars (`Evo VIII`, `Hatch 1.6`, `Coupe 2.4`).
+
+## Previous release — v0.20 Evo hybrid
 
 - Release via Start / Esc → Install Cloud Update. The player's installation was on v0.19.2 when checked. Only the Evo has recorded layers. No changes to handling or controls.
 - Reviewed the open-source Godot engineaudio plugin before integrating with RallyAudio's existing sample clock. The 256 KiB `assets/audio/evo_i4.bin` holds 64 firing pulses per layer. The four layers share the simulated engine phase and blend with RPM, load, ignition cuts and camera mix. Missing data leaves the procedural engine active.
